@@ -880,7 +880,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.37';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.37.1';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -3236,8 +3236,11 @@ async function fd13Load() {
   try {
     const [t, p] = await Promise.all([fd13Api('/fire/today'), fd13Api('/fire/problems')]);
     FD13.data = { rigs: (t && t.rigs) || [], problems: (p && p.problems) || [] }; FD13.err = ''; FD13.needSignIn = false;
+    try { sessionStorage.removeItem('fd13AutoSignIn'); } catch (x) {}
   } catch (e) {
     FD13.needSignIn = !!(e && e.needSignIn);
+    /* 1.37.1 Doug: sign in by itself. Once per browser session, when the silent sign-in fails, start the normal Microsoft sign-in. The flag stops it from looping. */
+    if (FD13.needSignIn && !DEMO) { try { if (!sessionStorage.getItem('fd13AutoSignIn')) { sessionStorage.setItem('fd13AutoSignIn', '1'); fd13SignIn(); } } catch (x) { fd13SignIn(); } }
     FD13.err = e.status === 403 ? 'Your account is not on the FD13 list. Ask Doug.' : (e.message || 'Could not read FD13 checks.');
   }
   FD13.busy = false; FD13.at = Date.now();
