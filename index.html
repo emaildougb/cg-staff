@@ -880,7 +880,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.37.1';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.37.2';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -3176,7 +3176,17 @@ async function fd13Api(path) {
   if (!res.ok) { const err = new Error((data && data.error) || ('FD13 Worker ' + res.status)); err.status = res.status; throw err; }
   return data;
 }
-function fd13SignIn() { msalApp.acquireTokenRedirect({ scopes: SCOPES, account }).catch(() => {}); }
+function fd13SignIn() {
+  /* 1.37.2: a sign in that does not start is shown on the card, and the card tries again on the next load */
+  try {
+    msalApp.acquireTokenRedirect({ scopes: SCOPES, account }).catch(e => fd13SignInFailed(e));
+  } catch (e) { fd13SignInFailed(e); }
+}
+function fd13SignInFailed(e) {
+  FD13.needSignIn = true;
+  FD13.err = 'Sign in did not start' + (e && (e.errorCode || e.message) ? ' (' + (e.errorCode || e.message) + ')' : '') + '. Tap the button to try again.';
+  renderFd13(); renderHome();
+}
 function fd13When(v) { const d = new Date(v); return isNaN(d) ? '' : fmtDT(d); }
 function fd13Rigs() { return (FD13.data && FD13.data.rigs) || []; }
 function fd13Probs() { return (FD13.data && FD13.data.problems) || []; }
@@ -3196,7 +3206,7 @@ function fd13CardSmall() {
   const c = fd13Counts(); return c.done + ' of ' + c.total + ' checked today';
 }
 function fd13SecBody() {
-  if (!FD13.data && FD13.needSignIn) return '<button class="go" style="--c:#7A0A0A" onclick="event.stopPropagation();fd13SignIn()">Sign in to see FD13 checks</button>';
+  if (!FD13.data && FD13.needSignIn) return '<button class="go" style="--c:#7A0A0A" onclick="event.stopPropagation();fd13SignIn()">Sign in to see FD13 checks</button>' + (FD13.err ? '<div class="sec-msg">' + esc(FD13.err) + '</div>' : '');
   if (!FD13.data) return '<div class="sec-msg">' + esc(FD13.err || 'Loading FD13 checks...') + '</div>';
   const c = fd13Counts(), p = fd13Probs();
   return '<div class="stats">' + stat(c.done + '/' + c.total, 'Checked today', '', () => openFd13()) + stat(p.length, 'Open problems', p.length ? 'bad' : '', () => openFd13()) + '</div>' +
@@ -3206,7 +3216,7 @@ function fd13Line(name, sub, pill, cls) { return '<div class="fd13-line"><div><b
 function renderFd13() {
   const el = $('fd13-body'); if (!el || $('fd13').hidden) return;
   if (FD13.busy && !FD13.data) { el.innerHTML = '<div class="fd13-card fd13-msg">Loading FD13 checks...</div>'; return; }
-  if (!FD13.data && FD13.needSignIn) { el.innerHTML = '<div class="fd13-card"><button class="go" style="--c:#7A0A0A" onclick="fd13SignIn()">Sign in to see FD13 checks</button></div>'; return; }
+  if (!FD13.data && FD13.needSignIn) { el.innerHTML = '<div class="fd13-card"><button class="go" style="--c:#7A0A0A" onclick="fd13SignIn()">Sign in to see FD13 checks</button>' + (FD13.err ? '<div class="fd13-msg" style="margin-top:8px">' + esc(FD13.err) + '</div>' : '') + '</div>'; return; }
   if (!FD13.data) { el.innerHTML = '<div class="fd13-card fd13-msg">' + esc(FD13.err || 'No FD13 data yet.') + '</div>'; return; }
   const c = fd13Counts(), rigs = fd13Rigs(), probs = fd13Probs();
   let h = '<div class="fd13-card"><h3>Today</h3><div class="fd13-msg">' + c.done + ' of ' + c.total + ' FD13 rigs checked today.' +
@@ -3240,7 +3250,7 @@ async function fd13Load() {
   } catch (e) {
     FD13.needSignIn = !!(e && e.needSignIn);
     /* 1.37.1 Doug: sign in by itself. Once per browser session, when the silent sign-in fails, start the normal Microsoft sign-in. The flag stops it from looping. */
-    if (FD13.needSignIn && !DEMO) { try { if (!sessionStorage.getItem('fd13AutoSignIn')) { sessionStorage.setItem('fd13AutoSignIn', '1'); fd13SignIn(); } } catch (x) { fd13SignIn(); } }
+    if (FD13.needSignIn && !DEMO) { try { const last = Number(sessionStorage.getItem('fd13AutoSignIn') || 0); if (Date.now() - last > 60000) { sessionStorage.setItem('fd13AutoSignIn', String(Date.now())); fd13SignIn(); } } catch (x) { fd13SignIn(); } }
     FD13.err = e.status === 403 ? 'Your account is not on the FD13 list. Ask Doug.' : (e.message || 'Could not read FD13 checks.');
   }
   FD13.busy = false; FD13.at = Date.now();
