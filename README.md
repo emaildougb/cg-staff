@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.37.2**
+**Version 1.37.3**
 
 ## Links
 
@@ -115,6 +115,10 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.37.3 (11/23/2026)
+
+- FD13 card no longer jumps to the FD13 page when it needs a sign in. It loads with the other data on each refresh, so there is no separate automatic redirect. The sign in button on the card is the only thing that starts a sign in.
 
 ### v1.37.2 (11/23/2026)
 

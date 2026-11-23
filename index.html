@@ -880,7 +880,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.37.2';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.37.3';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -1206,7 +1206,7 @@ function cacheLocal() { /* cache is refreshed on next load; nothing to do in dem
 async function refresh(manual) {
   if (refreshing) return; refreshing = true;
   $('refresh-btn').classList.add('spin');
-  try { await Promise.all([loadItems(), loadFng().catch(e => { fngErr = e.message; }), loadReports().catch(e => { repErr = e.message; }), loadOT(manual).catch(() => {}), loadCrews(manual).catch(() => {}), loadCrewEdits().catch(() => {}), loadReminders(manual).catch(() => {}), loadTouches().catch(() => {}), loadVeh().catch(e => { vehErr = e.message; }), loadFleetToday().catch(() => {}), loadBriefLines().catch(() => {})]); vehSyncLinks(); vehArchive(); briefSyncSoon(); if (vehOpen !== null && $('sh-veh').classList.contains('show')) renderVehSheet(); lastSync = new Date(); setSync(); render(); if (openId) renderItemSheet(); if (manual) toast('Up to date'); }
+  try { await Promise.all([loadItems(), loadFng().catch(e => { fngErr = e.message; }), loadReports().catch(e => { repErr = e.message; }), loadOT(manual).catch(() => {}), loadCrews(manual).catch(() => {}), loadCrewEdits().catch(() => {}), loadReminders(manual).catch(() => {}), loadTouches().catch(() => {}), loadVeh().catch(e => { vehErr = e.message; }), Promise.resolve().then(() => fd13Load()).catch(() => {}), loadFleetToday().catch(() => {}), loadBriefLines().catch(() => {})]); vehSyncLinks(); vehArchive(); briefSyncSoon(); if (vehOpen !== null && $('sh-veh').classList.contains('show')) renderVehSheet(); lastSync = new Date(); setSync(); render(); if (openId) renderItemSheet(); if (manual) toast('Up to date'); }
   catch (e) { setSync(e.message); if (manual) toast(e.message, true); }
   finally { refreshing = false; $('refresh-btn').classList.remove('spin'); }
 }
@@ -2461,8 +2461,7 @@ function renderHome() {
     link(otAppLink(), 'Open Shifts') + link(CONFIG.aladtecUrl, 'Open Aladtec', true), goUrl(otAppLink()));
 
   /* 1.36 FD13 Apparatus Check card (read only, FD13 Worker) */
-  if (!FD13.tried) { FD13.tried = true; fd13Load(); }
-  SEC.fd13 = secHtml('#7A0A0A', ICON.veh, 'FD13 Apparatus Check', fd13CardSmall(), fd13SecBody(), '<button class="go" style="--c:#7A0A0A" onclick="openFd13()">Open FD13 checks</button>', () => openFd13());
+  SEC.fd13 = secHtml('#7A0A0A', ICON.veh, 'FD13 Apparatus Check', fd13CardSmall(), fd13SecBody(), '<button class="go" style="--c:#7A0A0A" onclick="openFd13()">Open FD13 checks</button>', () => { if (!FD13.needSignIn) openFd13(); });
 
   /* 1.36.2 Doug's order: Shift Briefing Notes, Scheduling, Vehicle Checks; FD13 Apparatus Check, Grounds; Incident Reports, Facilities */
   h += ['ops', 'ot', 'veh', 'fd13', 'grd', 'rep', 'fac'].map(k => SEC[k]).join('');
@@ -3250,7 +3249,6 @@ async function fd13Load() {
   } catch (e) {
     FD13.needSignIn = !!(e && e.needSignIn);
     /* 1.37.1 Doug: sign in by itself. Once per browser session, when the silent sign-in fails, start the normal Microsoft sign-in. The flag stops it from looping. */
-    if (FD13.needSignIn && !DEMO) { try { const last = Number(sessionStorage.getItem('fd13AutoSignIn') || 0); if (Date.now() - last > 60000) { sessionStorage.setItem('fd13AutoSignIn', String(Date.now())); fd13SignIn(); } } catch (x) { fd13SignIn(); } }
     FD13.err = e.status === 403 ? 'Your account is not on the FD13 list. Ask Doug.' : (e.message || 'Could not read FD13 checks.');
   }
   FD13.busy = false; FD13.at = Date.now();
