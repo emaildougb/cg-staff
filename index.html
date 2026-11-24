@@ -704,6 +704,9 @@
   @keyframes flashNew { 0%,100% { box-shadow: 0 0 0 0 rgba(185,28,28,0); } 50% { box-shadow: 0 0 0 4px rgba(185,28,28,.55); } }
   .card-top .needtri { display:inline-block; width:auto; margin:0 0 0 2px; padding:1px 7px; font-size:11px; }
   .cr-note { margin:4px 0 0; padding:4px 7px; border-radius:6px; background:#FDECEC; color:#7A0A0A; font-size:12px; font-weight:700; }
+  #brief.full #br-body > :not(.br-sec.hot) { display:none; }
+  #brief.full .br-sec.hot .br-list { grid-template-columns:1fr; }
+  #brief.full .br-sec.hot h3 { font-size:22px; }
 </style>
 </head>
 <body>
@@ -851,6 +854,7 @@
       <button class="fchip" data-h="24" onclick="setBriefHours(24)">24 hrs</button>
       <button class="fchip on" data-h="48" onclick="setBriefHours(48)">48 hrs</button>
       <button class="fchip" data-h="168" onclick="setBriefHours(168)">7 days</button>
+      <button class="fchip" data-full="1" onclick="toggleBriefFull()">Add One</button>
       <button class="fchip" onclick="window.print()">Print</button>
       <button class="fchip" onclick="closeBrief()">Close</button>
     </div>
@@ -884,7 +888,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.38';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.39';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -1755,6 +1759,8 @@ window.addEventListener('popstate', e => {
 });
 function setBriefHours(h) { briefHours = h; lsSet(LS.hours, h); renderBrief(); }
 let briefAll = false;
+let briefFull = false;
+function toggleBriefFull() { briefFull = !briefFull; $('brief').classList.toggle('full', briefFull); document.querySelectorAll('#brief .fchip[data-full]').forEach(b => b.classList.toggle('on', briefFull)); renderBrief(); }
 function setBriefAll(v) { briefAll = v; renderBrief(); }
 function brItem(i, extra) {   /* 1.31 (Doug 11/1): the briefing shows the details and latest note, since the board cards are short now */
   const n = parseNotes(i.notes)[0], det = String(i.details || '').trim();
