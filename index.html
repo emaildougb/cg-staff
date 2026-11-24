@@ -294,7 +294,7 @@
   .needupd { display:inline-block; margin:6px 0 2px; font:600 11.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing:normal; text-transform:none; color:#1a5a8a; background:#e6f0f8; border:1px solid #7aaed4; border-radius:6px; padding:1px 8px; cursor:pointer; }
   .needupd:hover { background:#d4e6f4; }
   @media (max-width:760px) { .ph-hide { display:none; } }
-  .card { background:#fff; border-radius:10px; padding:10px 11px 9px; box-shadow:0 1px 3px rgba(0,0,0,.12); border-left:6px solid var(--tri, #cfd8cf); cursor:pointer; user-select:none; -webkit-user-select:none; position:relative; }
+  .card { background:#fff; border-radius:10px; padding:7px 9px 6px; box-shadow:0 1px 3px rgba(0,0,0,.12); border-left:6px solid var(--tri, #cfd8cf); cursor:pointer; user-select:none; -webkit-user-select:none; position:relative; }
   .card:hover { box-shadow:0 3px 10px rgba(0,0,0,.16); }
   .card.flagged { background:#FFFBEA; box-shadow:0 0 0 2px #E8C64A inset, 0 1px 3px rgba(0,0,0,.12); }
   .tri { width:16px; height:16px; border-radius:50%; border:none; background:var(--tri); flex-shrink:0; padding:0; box-shadow:0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.12); }
@@ -700,6 +700,10 @@
   .fh-signed b { color:var(--g-deep); }
   body.fh-on .fab, body.fh-on .done-strip { display:none; }
   @media print { body.fh-on .hdr, body.fh-on .nav, body.fh-on .main, body.fh-on .bar, body.fh-on .fh-bar, body.fh-on .fh-top, body.fh-on .fh-row { display:none !important; } body.fh-on, body.fh-on html { overflow:visible !important; height:auto !important; } .fleet { position:static; } .fh-scrollwrap { overflow:visible; } .fh-rep { border:0; min-height:0; height:auto; } }
+  .sec.flash-new { animation: flashNew 1.1s ease-in-out infinite; }
+  @keyframes flashNew { 0%,100% { box-shadow: 0 0 0 0 rgba(185,28,28,0); } 50% { box-shadow: 0 0 0 4px rgba(185,28,28,.55); } }
+  .card-top .needtri { display:inline-block; width:auto; margin:0 0 0 2px; padding:1px 7px; font-size:11px; }
+  .cr-note { margin:4px 0 0; padding:4px 7px; border-radius:6px; background:#FDECEC; color:#7A0A0A; font-size:12px; font-weight:700; }
 </style>
 </head>
 <body>
@@ -880,7 +884,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.37.3';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.38';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -1267,10 +1271,9 @@ function cardHtml(it) {
   return '<div class="card' + (it.brief ? ' flagged' : '') + (expandedId === it.id ? ' open' : '') + '" style="--tri:' + (t ? t.c : '#cfd8cf') + '" data-id="' + id + '" draggable="' + (!isPhone()) + '" onclick="cardClick(event,\'' + id + '\')" ondblclick="openItem(\'' + id + '\')">' +
     '<div class="card-top">' +
       '<button class="tri ' + (t ? '' : 'none') + '" title="' + (t ? t.label + ': ' + t.sub : 'Not triaged') + '. Tap to change" onclick="event.stopPropagation();cycleTriage(\'' + id + '\')"></button>' +
-      '<span class="sid"></span>' +
+      '<span class="sid"></span>' + (t ? '' : '<button type="button" class="needtri" title="No one has rated this yet. Tap to set Red" onclick="event.stopPropagation();cycleTriage(\'' + id + '\')">Needs triage</button>') +
       '<button class="flag ' + (it.brief ? 'on' : '') + '" title="' + (it.brief ? 'On the shift briefing. Tap to remove' : 'Tap to put on the shift briefing') + '" onclick="event.stopPropagation();toggleBrief(\'' + id + '\')">' + FLAG_SVG + '</button>' +
       '<span class="age ' + ac + '" title="Days on the board">' + ageLabel(age) + '</span></div>' +
-    (t ? '' : '<button type="button" class="needtri" title="No one has rated this yet. Tap to set Red" onclick="event.stopPropagation();cycleTriage(\'' + id + '\')">Needs triage</button>') +
     '<div class="card-title">' + esc(it.title) + '</div>' +
     '<div class="card-foot">' + pill + (noteCount ? '<span class="card-note">' + noteCount + ' note' + (noteCount > 1 ? 's' : '') + '</span>' : '') + '<button type="button" class="qc" onclick="event.stopPropagation();quickClose(\'' + id + '\',this)" ondblclick="event.stopPropagation()">Quick Close</button></div>' +
     '<div class="card-more">' + more + '</div></div>';
@@ -1361,15 +1364,16 @@ async function saveBriefLine() {
     toast(v ? 'Wall line saved' : 'Wall line cleared'); briefSyncSoon(true);
   } catch (e) { toast('Could not save the Wall line. ' + e.message, true); }
 }
+const VIEW = [].concat(GROUPS.filter(g => g.key === 'General').map(g => Object.assign({}, g, { name: 'General · Needs triage' })), GROUPS.filter(g => g.key !== 'General' && g.key !== 'Needs Triaged'));
 function render() {
   const open = openItems().filter(passes).sort(sortItems);
   const byG = {}; GROUPS.forEach(g => byG[g.key] = []);
-  open.forEach(it => (byG[it.category] || byG['Needs Triaged']).push(it));
+  open.forEach(it => (byG[it.category === 'Needs Triaged' ? 'General' : it.category] || byG['General']).push(it));
   if (!phoneTab || !byG[phoneTab]) phoneTab = lsGet(LS.tab, '') || (mePerson() && GROUPS.find(g => g.owner === mePerson()) || GROUPS[1]).key;
   // hide empty side groups on desktop unless something is in them
-  const show = GROUPS.filter(g => byG[g.key].length || ['Needs Triaged', 'Training', 'Logistics', 'Operations', 'Chief'].includes(g.key));
-  let h = '<div class="tabs" id="tabs">' + GROUPS.map(g => '<button class="tab ' + (g.key === phoneTab ? 'on' : '') + '" style="--c:' + g.color + '" onclick="setTab(\'' + esc(g.key) + '\')">' + esc(g.name) + '<b>' + byG[g.key].length + '</b></button>').join('') + '</div>';
-  h += (isPhone() ? GROUPS : show).map(g => {
+  const show = VIEW.filter(g => byG[g.key].length || ['General', 'Training', 'Logistics', 'Operations', 'Chief'].includes(g.key));
+  let h = '<div class="tabs" id="tabs">' + VIEW.map(g => '<button class="tab ' + (g.key === phoneTab ? 'on' : '') + '" style="--c:' + g.color + '" onclick="setTab(\'' + esc(g.key) + '\')">' + esc(g.name) + '<b>' + byG[g.key].length + '</b></button>').join('') + '</div>';
+  h += (isPhone() ? VIEW : show).map(g => {
     const list = byG[g.key];
     return '<section class="col ' + (g.key === phoneTab ? 'show' : '') + '" style="--c:' + g.color + '" data-g="' + esc(g.key) + '">' +
       '<div class="col-head"><span class="col-name">' + esc(g.name) + '</span><span class="col-count">' + list.length + '</span></div>' +
@@ -1693,9 +1697,11 @@ async function reopen() {
 }
 
 /* add */
+function draftGet() { try { return JSON.parse(sessionStorage.getItem('addDraft') || '{}') || {}; } catch (e) { return {}; } }
+function draftSave() { try { sessionStorage.setItem('addDraft', JSON.stringify({ t: $('add-title').value, d: $('add-details').value })); } catch (e) {} }
 function openAdd(cat) {
   const c = cat || (isPhone() ? phoneTab : 'Needs Triaged');
-  $('add-title').value = ''; $('add-details').value = '';
+  const dr = draftGet(); $('add-title').value = dr.t || ''; $('add-details').value = dr.d || ''; $('add-title').oninput = draftSave; $('add-details').oninput = draftSave;
   $('add-cat').innerHTML = groupOptions(c);
   $('add-who').innerHTML = personOptions(group(c).owner);
   showSheet('sh-add'); setTimeout(() => $('add-title').focus(), 50);
@@ -1712,7 +1718,7 @@ async function saveAdd() {
     it.itemId = 'SO-' + String(res.id).padStart(3, '0');
     items.push(it);
     patchFields(it.id, { ItemID: it.itemId }).catch(() => {});
-    closeSheets(); render(); toast('Added to ' + group(it.category).name);
+    try { sessionStorage.removeItem('addDraft'); } catch (e) {} closeSheets(); render(); toast('Added to ' + group(it.category).name);
   } catch (e) { toast('Did not save. ' + e.message, true); }
   finally { btn.disabled = false; }
 }
@@ -2044,6 +2050,7 @@ function crPiece(p, split) {
 }
 let cardDay = 'now';   /* which day the cards being drawn belong to, for the change sheet */
 function crCard(u) {
+  const m54Short = u.unit === 'M54' && (u.seats.length < 2 || u.seats.some(s => s.pieces.some(p => p.state === 'open')));
   const lines = [];
   let oos3 = false;   /* 1.29: a third call person is on this unit (Derek's M54 C1_3RD / C2_3RD) */
   for (const s of u.seats) {
@@ -2052,7 +2059,7 @@ function crCard(u) {
     if (s.oos3) oos3 = true;
     s.pieces.forEach((p, i) => lines.push('<div class="cr-seat"><i>' + (i ? '' : crSeatShort(s.seat)) + '</i><span>' + crPiece(p, split) + '</span></div>'));
   }
-  return '<button type="button" class="cr-card' + (oos3 ? ' oos3' : '') + '" style="--uc:' + (UNIT_COLOR[u.unit] || '#555B66') + '" onclick="openCrewEdit(\'' + (cardDay || 'now') + '\',\'' + esc(u.unit) + '\')" title="Tap to change who is on ' + esc(u.unit) + '"><div class="cr-unit">' + esc(u.unit) + '</div>' + (oos3 ? '<div class="cr-oos3">Out of station coverage</div>' : '') + '<div class="cr-seats">' + (lines.join('') || '<div class="cr-msg">No one listed</div>') + '</div></button>';
+  return '<button type="button" class="cr-card' + (oos3 ? ' oos3' : '') + '" style="--uc:' + (UNIT_COLOR[u.unit] || '#555B66') + '" onclick="openCrewEdit(\'' + (cardDay || 'now') + '\',\'' + esc(u.unit) + '\')" title="Tap to change who is on ' + esc(u.unit) + '"><div class="cr-unit">' + esc(u.unit) + '</div>' + (oos3 ? '<div class="cr-oos3">Out of station coverage</div>' : '') + (m54Short ? '<div class="cr-note">Have you called today to fill the shift?</div>' : '') + '<div class="cr-seats">' + (lines.join('') || '<div class="cr-msg">No one listed</div>') + '</div></button>';
 }
 function crLast(name) { const p = String(name || '').trim().split(/\s+/); return p.length > 1 ? p[p.length - 1] : p[0] || ''; }
 function crShort(u) {   // "M51 Komm / Cooper" for the tomorrow line on a computer
@@ -2455,6 +2462,7 @@ function renderHome() {
       rowsHtml(recent.map(r => rowi(REP_TYPE[r.type] || r.type || 'Report', (r.when ? fmtDate(r.when) : '') + ' · ' + esc(r.status === 'new' ? 'New, needs review' : r.status) + (r.agency ? ' · ' + esc(r.agency) : ''), r.status === 'new' ? 'bad' : 'info', goUrl(CONFIG.reportsUrl))), 'No open incident reports.');
   }
   SEC.rep = secHtml('#b91c1c', ICON.rep, 'Incident Reports', 'On-duty', repBody, link(CONFIG.reportsUrl, 'Open reports'), goUrl(CONFIG.reportsUrl));
+  if (reports && reports.some(r => r.status === 'new')) SEC.rep = SEC.rep.replace('<section class="sec', '<section class="sec flash-new');
 
   /* Scheduling: NCEMS Open Shifts, Crew 1 and Crew 2 */
   SEC.ot = secHtml('#8a6a1f', ICON.ot, 'Scheduling', 'Open Shifts' + (otUpdated() ? ' · as of ' + otUpdated() : ''), otSecBody(),
@@ -2464,7 +2472,7 @@ function renderHome() {
   SEC.fd13 = secHtml('#7A0A0A', ICON.veh, 'FD13 Apparatus Check', fd13CardSmall(), fd13SecBody(), '<button class="go" style="--c:#7A0A0A" onclick="openFd13()">Open FD13 checks</button>', () => { if (!FD13.needSignIn) openFd13(); });
 
   /* 1.36.2 Doug's order: Shift Briefing Notes, Scheduling, Vehicle Checks; FD13 Apparatus Check, Grounds; Incident Reports, Facilities */
-  h += ['ops', 'ot', 'veh', 'fd13', 'grd', 'rep', 'fac'].map(k => SEC[k]).join('');
+  h += ['ot', 'veh', 'fd13', 'fac', 'grd', 'rep'].map(k => SEC[k]).join('');
   h += '</div>';
   el.innerHTML = h;
   renderGSearch();

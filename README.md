@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.37.3**
+**Version 1.38**
 
 ## Links
 
@@ -115,6 +115,15 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.38 (11/24/2026)
+
+- Dashboard: Shift Briefing Notes box removed (it lives on its own screen). Order is now Scheduling, Vehicle Checks, FD13 Apparatus Check, then Facilities, Grounds, Incident Reports.
+- Incident Reports box flashes while there are new reports.
+- Scheduling: Medic 54 shows "Have you called today to fill the shift?" when it is short or has an open seat.
+- Board: General and Needs Triaged are one column, General on the far left. Needs triage is a label next to the circle, not its own row.
+- Smaller cards so more fits on a screen.
+- Add item keeps what you typed if the screen refreshes or closes.
 
 ### v1.37.3 (11/23/2026)
 
