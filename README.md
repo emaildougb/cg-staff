@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.39**
+**Version 1.39.1**
 
 ## Links
 
@@ -115,6 +115,12 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.39.1 (11/24/2026)
+
+- Card: typing in Item, Details, or Note no longer gets wiped when the screen refreshes. Your unsaved text stays.
+- Card: Open, In progress, and Waiting buttons removed. Complete and Reopen stay.
+- Reopening a card shows "Please write notes if not finished."
 
 ### v1.39 (11/24/2026)
 
