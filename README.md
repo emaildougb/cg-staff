@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.39.1**
+**Version 1.40**
 
 ## Links
 
@@ -115,6 +115,20 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.40 (11/28/2026)
+
+Doug and Derek: stop duplicate cards, a Clear button, and talking points for the shift briefing.
+
+- **Clear** on every card (was Quick Close). Tap twice. The card moves to Done this week with who cleared it, the same as Complete, and comes off the Hub Wall.
+- **Same as SO-052?** A card that looks like an older open card gets a red tag. It matches on a rig or unit number (19, M19, 25A, LP 35-2) plus a shared word (windshield, cracked, broken, door, gloves), or two shared title words when neither card has a number. Different numbers (Bay 4 vs Station 52) never match.
+- **Merge** in the card: Merge into SO-052 (or pick any open card from the list). The duplicate's title, details and notes move onto the other card as a note, the flag and a higher triage carry over, and the duplicate closes with "Merged into SO-052". **Not a duplicate** writes a note so nobody is asked again.
+- **Talking points** at the top of the Shift Briefing: quick lines that don't need a card, each good for today, through tomorrow, 3 or 7 days. **Wall** puts one on the Hub Wall's Daily Snapshot. **Make card** turns it into a Shift Ops card. Stored in `Neuro IR Coverage (do not delete)/talking-points.json`.
+- **Open cards for the sweeps:** when a BC has CG Staff open, it writes `Shift Ops Ledger (do not delete)/open-cards.json` (SO number, title, group, owner, date in, rig numbers). The email sweeps read it before adding a card so the same problem doesn't become two cards.
+
+### v1.39.2 (11/28/2026)
+
+- Crew cards (Doug): anyone on the rig shows, training riders too. A person in Derek's TRN (Training) seat shows as a TRN line under PM and EMT. They never count toward the shift, so an empty EMT seat still says OPEN and M54 still asks "Have you called today to fill the shift?". Needs ncems-schedule-crews 1.4 to pass the TRN seat through (until then nothing changes on screen).
 
 ### v1.39.1 (11/24/2026)
 

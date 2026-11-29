@@ -366,6 +366,20 @@
   .card-foot { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .card-foot .qc { margin-left:auto; border:1.5px solid #1A1A1A; background:#fff; color:#1A1A1A; border-radius:999px; padding:3px 10px; font-size:11px; font-weight:800; cursor:pointer; }
   .card-foot .qc.armed { background:#B42318; border-color:#B42318; color:#fff; }
+  /* 1.40: possible duplicate tag, merge box, talking points */
+  .duptag { display:inline-block; margin:2px 0 4px; font:700 11px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:#7a1f1f; background:#fde8e8; border:1px solid #e8a0a0; border-radius:6px; padding:1px 8px; cursor:pointer; }
+  .dup-box { margin:10px 0 4px; padding:10px 12px; border:1.5px solid #e8a0a0; background:#fff5f5; border-radius:10px; font-size:13px; line-height:1.4; }
+  .dup-box b { color:#7a1f1f; }
+  .dup-box .small-row { margin-top:8px; }
+  .tp-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #eef2ee; font-size:14px; }
+  .tp-row .tp-t { flex:1; min-width:0; }
+  .tp-row .tp-t small { display:block; color:var(--muted); font-size:11.5px; }
+  .tp-row button { border:1.5px solid #cfd8cf; background:#fff; border-radius:999px; padding:3px 10px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .tp-row button.on { background:#2d6a2d; border-color:#2d6a2d; color:#fff; }
+  .tp-add { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .tp-add .inp { flex:1 1 260px; margin:0; }
+  .tp-add select, .tp-add label { font-size:13px; }
+  .tp-add label { display:flex; align-items:center; gap:4px; }
   .who { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:var(--g-deep); }
   .av { width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:9px; font-weight:800; color:#fff; background:#8A918A; flex-shrink:0; }
   .tag { font-size:9px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; border-radius:4px; padding:3px 6px; background:#eef2ee; color:#4d574d; }
@@ -889,7 +903,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.39.1';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.40';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -922,6 +936,8 @@ const CONFIG = {
   nirFile: 'Neuro IR Coverage (do not delete)/nir-coverage.json',
   /* 1.34: the short line the Hub Wall shows for each briefing card (written by a BC, never the raw email text). { lines: { itemId: text } } */
   briefLinesFile: 'Neuro IR Coverage (do not delete)/briefing-lines.json',
+  talkFile: 'Neuro IR Coverage (do not delete)/talking-points.json',   /* 1.40: talking points for the shift briefing */
+  openCardsFile: 'Shift Ops Ledger (do not delete)/open-cards.json',   /* 1.40: open cards for the email sweeps to check before adding */
   touchFolder: 'App Data/Card Touches',   // 1.32: each person's own file, <name>.json, lists the cards they have opened or changed and when
   /* 1.30: crew changes made in CG Staff when someone picks up a shift after Derek's last pull.
      One small file per seat per day: App Data/Crew Changes/<YYYY-MM-DD> <unit> <C1|C2>.json  {person, by, email, at}
@@ -1258,13 +1274,94 @@ const FLAG_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentCo
 function quickClose(id, btn) {
   if (!btn) return;
   if (btn.dataset.armed !== '1') {
-    btn.dataset.armed = '1'; btn.textContent = 'Are you sure?'; btn.classList.add('armed');
-    clearTimeout(btn._qt); btn._qt = setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Quick Close'; btn.classList.remove('armed'); }, 4000);
+    btn.dataset.armed = '1'; btn.textContent = 'Clear it?'; btn.classList.add('armed');
+    clearTimeout(btn._qt); btn._qt = setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Clear'; btn.classList.remove('armed'); }, 4000);
     return;
   }
   clearTimeout(btn._qt);
   const it = items.find(i => i.id === id); if (!it) return;
-  applyChange(it.id, { status: STATUS.DONE }, { Status: STATUS.DONE }, 'Closed').then(() => { vehAfterCardChange(it.id); });
+  const now = new Date();   /* 1.40: Clear stamps who cleared it, same as Complete */
+  applyChange(it.id, { status: STATUS.DONE, completedBy: meName(), completedDate: now }, { Status: STATUS.DONE, CompletedBy: meName(), CompletedDate: now.toISOString() }, 'Cleared. It\'s under Done this week.').then(() => { vehAfterCardChange(it.id); briefSyncSoon(true); });
+}
+/* ---------- 1.40 Duplicates (Doug and Derek 11/28) ----------
+   A card that looks like an older open card (same rig or unit number and a shared word, or two shared words in the
+   titles) gets a "Same as SO-052?" tag. Open it and Merge (notes move over, this one closes) or Not a duplicate
+   (writes a note so nobody is asked again). */
+const DUP_STOP = new Set('the and for with from that this have has had was were are is its not out new old off on in at to of a an by be been per via our you your his her them they there their into onto over still again need needs needed please shift note notes email emails briefing brief from today tonight yesterday tomorrow check checked checks issue issues item items problem problems working work works unit units medic rig rigs station stations ems ncems fd13 morning crew crews just also back down up any all some more less ask asked call called said says report reported reports per re fw fwd sent'.split(' '));
+const DUP_SYN = { broken: 'break', broke: 'break', cracked: 'break', crack: 'break', busted: 'break', damaged: 'break', damage: 'break', chipped: 'break',
+  windshield: 'windshield', windsheild: 'windshield', windscreen: 'windshield', tires: 'tire', tyre: 'tire', leaking: 'leak', leaks: 'leak', leaky: 'leak',
+  lights: 'light', lightbar: 'light', batteries: 'battery', doors: 'door', brakes: 'brake', braking: 'brake', noise: 'noise', noisy: 'noise', sound: 'noise' };
+function dupWords(t) {
+  const out = new Set();
+  String(t || '').toLowerCase().replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, ' ').replace(/[^a-z\s]/g, ' ').split(/\s+/).forEach(w => {
+    if (w.length < 3 || DUP_STOP.has(w)) return;
+    let v = DUP_SYN[w] || w.replace(/(ing|ed|es|s)$/, ''); v = DUP_SYN[v] || v;
+    if (v.length >= 3 && !DUP_STOP.has(v)) out.add(v);
+  });
+  return out;
+}
+function dupRigs(t) {   /* 19, M19, Medic 19, 25A, E51, LP 35-2 ... dates and times left out */
+  const out = new Set(), s = String(t || '').replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, ' ').replace(/\b\d{3,4}\s?(hrs?|hours)?\b(?![ab]\b)/gi, ' ');
+  (s.match(/\b(?:lp|lifepak)\s?\d{2}-\d\b/gi) || []).forEach(x => out.add(x.toLowerCase().replace(/lifepak/, 'lp').replace(/\s/g, '')));
+  (s.match(/\b(?:m|medic|e|engine|r|rescue|sar|wt|tender|bt|brush|rig|unit|amb|ambulance)?\s?(\d{1,2}[ab]?)\b/gi) || []).forEach(x => { const m = x.match(/(\d{1,2}[ab]?)$/i); if (m) out.add(m[1].toLowerCase()); });
+  return out;
+}
+let dupCache = { sig: '', map: {} };
+function dupMap() {
+  const open = openItems(), sig = open.map(i => i.id + ':' + i.title + ':' + (i.notes || '').length).join('|');
+  if (sig === dupCache.sig) return dupCache.map;
+  const info = open.map(i => ({ it: i, w: dupWords(i.title), r: dupRigs(i.title + ' ' + String(i.details || '').slice(0, 200)), t: (i.dateIn ? i.dateIn.getTime() : 0) * 1e4 + (+i.id || 0) }));
+  const map = {};
+  info.forEach(a => {
+    let best = null, bestScore = 0;
+    info.forEach(b => {
+      if (b === a || b.t >= a.t) return;   /* only point at an older card */
+      if ((a.it.notes || '').indexOf('Not a duplicate of ' + soId(b.it)) >= 0) return;
+      const words = [...a.w].filter(x => b.w.has(x)).length, rig = [...a.r].some(x => b.r.has(x));
+      const small = Math.min(a.w.size, b.w.size) || 1;
+      const ok = rig ? words >= 1 : (!(a.r.size && b.r.size) && words >= 2 && words / small >= 0.5);   /* different numbers (Bay 4 vs Station 52) are different things */
+      const score = words + (rig ? 2 : 0);
+      if (ok && score > bestScore) { best = b.it; bestScore = score; }
+    });
+    if (best) map[a.it.id] = best.id;
+  });
+  dupCache = { sig, map };
+  return map;
+}
+function dupTagHtml(it) {
+  const d = dupMap()[it.id]; if (!d) return '';
+  const o = items.find(i => i.id === d); if (!o) return '';
+  return '<button type="button" class="duptag" title="Looks like ' + esc(soId(o)) + ': ' + esc(o.title) + '. Tap to merge or keep both" onclick="event.stopPropagation();openItem(\'' + esc(it.id) + '\')">Same as ' + esc(soId(o)) + '?</button>';
+}
+function dupBoxHtml(it) {
+  if (it.status === STATUS.DONE) return '';
+  const d = dupMap()[it.id], o = d && items.find(i => i.id === d);
+  let h = '';
+  if (o) h += '<div class="dup-box">This looks like <b>' + esc(soId(o)) + '</b>: ' + esc(o.title) + '<div class="small-row"><button class="btn small warn" onclick="armTap(this, () => mergeInto(\'' + esc(it.id) + '\', \'' + esc(o.id) + '\'), \'Tap again to merge\')">Merge into ' + esc(soId(o)) + '</button><button class="btn small ghost" onclick="notDup(\'' + esc(it.id) + '\', \'' + esc(o.id) + '\')">Not a duplicate</button></div><div class="meta" style="margin-top:6px">Merge moves this card\'s details and notes onto ' + esc(soId(o)) + ' and closes this one.</div></div>';
+  const others = openItems().filter(i => i.id !== it.id && (!o || i.id !== o.id)).sort((a, b) => soId(a) < soId(b) ? -1 : 1);
+  h += '<div class="small-row"><select class="sel" id="merge-to" style="max-width:260px"><option value="">Merge into another card...</option>' + others.map(i => '<option value="' + esc(i.id) + '">' + esc(soId(i) + ' ' + i.title.slice(0, 60)) + '</option>').join('') + '</select><button class="btn small ghost" onclick="const v=$(\'merge-to\').value; if(!v){toast(\'Pick the card to merge into\', true);return;} armTap(this, () => mergeInto(\'' + esc(it.id) + '\', v), \'Tap again to merge\')">Merge</button></div>';
+  return h;
+}
+async function notDup(id, otherId) {
+  const it = items.find(i => i.id === id), o = items.find(i => i.id === otherId); if (!it || !o) return;
+  const notes = noteStamp() + ': Not a duplicate of ' + soId(o) + (it.notes ? '\n' + it.notes : '');
+  if (await applyChange(it.id, { notes }, { Notes: notes }, 'Kept both cards')) { dupCache.sig = ''; renderItemSheet(); render(); }
+}
+async function mergeInto(srcId, dstId) {
+  const src = items.find(i => i.id === srcId), dst = items.find(i => i.id === dstId); if (!src || !dst || src === dst) return;
+  const now = new Date(), stamp = noteStamp();
+  const carried = [src.title, String(src.details || '').trim()].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 700);
+  const dstNotes = stamp + ': Merged from ' + soId(src) + ': ' + carried + (src.notes ? '\n' + src.notes : '') + (dst.notes ? '\n' + dst.notes : '');
+  const dLocal = { notes: dstNotes }, dFields = { Notes: dstNotes };
+  if (src.brief && !dst.brief) { dLocal.brief = true; dFields.Briefing = true; }
+  if (src.triage && TRI_RANK[src.triage] < TRI_RANK[dst.triage || '']) { dLocal.triage = src.triage; dFields.Triage = src.triage; }
+  const sNotes = stamp + ': Merged into ' + soId(dst) + (src.notes ? '\n' + src.notes : '');
+  closeSheets();
+  if (!await applyChange(dst.id, dLocal, dFields)) return;
+  if (await applyChange(src.id, { status: STATUS.DONE, completedBy: meName(), completedDate: now, notes: sNotes, brief: false },
+    Object.assign({ Status: STATUS.DONE, CompletedBy: meName(), CompletedDate: now.toISOString(), Notes: sNotes }, hasTriageCols ? { Briefing: false } : {}), 'Merged into ' + soId(dst))) {
+    dupCache.sig = ''; render(); vehAfterCardChange(src.id); briefSyncSoon(true);
+  }
 }
 function cardHtml(it) {
   const age = daysSince(it.dateIn), ac = ageClass(age), t = TRIAGE[it.triage];
@@ -1279,8 +1376,8 @@ function cardHtml(it) {
       '<span class="sid"></span>' + (t ? '' : '<button type="button" class="needtri" title="No one has rated this yet. Tap to set Red" onclick="event.stopPropagation();cycleTriage(\'' + id + '\')">Needs triage</button>') +
       '<button class="flag ' + (it.brief ? 'on' : '') + '" title="' + (it.brief ? 'On the shift briefing. Tap to remove' : 'Tap to put on the shift briefing') + '" onclick="event.stopPropagation();toggleBrief(\'' + id + '\')">' + FLAG_SVG + '</button>' +
       '<span class="age ' + ac + '" title="Days on the board">' + ageLabel(age) + '</span></div>' +
-    '<div class="card-title">' + esc(it.title) + '</div>' +
-    '<div class="card-foot">' + pill + (noteCount ? '<span class="card-note">' + noteCount + ' note' + (noteCount > 1 ? 's' : '') + '</span>' : '') + '<button type="button" class="qc" onclick="event.stopPropagation();quickClose(\'' + id + '\',this)" ondblclick="event.stopPropagation()">Quick Close</button></div>' +
+    '<div class="card-title">' + esc(it.title) + '</div>' + dupTagHtml(it) +
+    '<div class="card-foot">' + pill + (noteCount ? '<span class="card-note">' + noteCount + ' note' + (noteCount > 1 ? 's' : '') + '</span>' : '') + '<button type="button" class="qc" onclick="event.stopPropagation();quickClose(\'' + id + '\',this)" ondblclick="event.stopPropagation()" title="Tap twice to clear this card (it moves to Done this week)">Clear</button></div>' +
     '<div class="card-more">' + more + '</div></div>';
 }
 /* 1.25 Doug: one click or tap anywhere on a card opens it, on a computer and a phone. The old click to preview is gone */
@@ -1331,6 +1428,9 @@ async function briefSync() {
     assigned: i.assigned, triage: i.triage, status: i.status, dateIn: i.dateIn ? i.dateIn.toISOString() : '' }));
   await loadBriefLines();
   list.forEach(x => { if (briefLines[x.id]) x.say = briefLines[x.id]; });
+  await loadTalk();   /* 1.40: talking points marked for the Wall go to the Hub too */
+  talkLive().filter(p => p.wall).forEach(p => list.push({ id: 'tp-' + p.id, so: 'Talking point', title: p.text, say: p.text, details: '', category: 'General', assigned: p.by || '', triage: '', status: STATUS.OPEN, dateIn: p.at || '' }));
+  writeOpenCards();
   let nir = null;
   try {
     await getSiteId();
@@ -1368,6 +1468,77 @@ async function saveBriefLine() {
     briefLines = keep; briefLinesAt = Date.now();
     toast(v ? 'Wall line saved' : 'Wall line cleared'); briefSyncSoon(true);
   } catch (e) { toast('Could not save the Wall line. ' + e.message, true); }
+}
+/* ---------- 1.40 Talking points (Doug 11/28) ----------
+   Quick lines for the morning shift briefing that don't need a card. Each has an end date and can go on the Hub Wall.
+   Stored as one small file next to the Wall lines: {updated, by, points:[{id, text, until, wall, by, at}]} */
+let TALK = { points: [], at: 0 };
+async function loadTalk(force) {
+  if (DEMO) { if (!TALK.at) { TALK = { points: [{ id: 'd1', text: 'Holiday schedule posted, check Aladtec', until: pacificToday(), wall: false, by: 'Doug Boyce', at: new Date().toISOString() }], at: Date.now() }; } return; }
+  if (!force && Date.now() - TALK.at < 60e3) return;
+  try {
+    await getSiteId();
+    const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.talkFile) + ':/content', { headers: { Authorization: 'Bearer ' + await getToken() }, cache: 'no-store' });
+    if (res.ok) { const j = await res.json(); TALK = { points: Array.isArray(j && j.points) ? j.points : [], at: Date.now() }; }
+    else if (res.status === 404) TALK = { points: [], at: Date.now() };
+  } catch (e) { /* keep what we had */ }
+}
+function talkLive() { const t = pacificToday(); return (TALK.points || []).filter(p => p && p.text && (!p.until || p.until >= t)); }
+async function saveTalk(change, okMsg) {
+  try {
+    await loadTalk(true);
+    let pts = talkLive();
+    pts = change(pts) || pts;
+    if (!DEMO) {
+      const body = JSON.stringify({ updated: new Date().toISOString(), by: meName(), points: pts }, null, 1);
+      const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.talkFile) + ':/content',
+        { method: 'PUT', headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json' }, body });
+      if (!res.ok) throw new Error('SharePoint said ' + res.status);
+    }
+    TALK = { points: pts, at: Date.now() };
+    if (okMsg) toast(okMsg);
+    renderBrief(); briefSyncSoon(true);
+  } catch (e) { toast('Could not save the talking point. ' + e.message, true); }
+}
+function talkUntil(days) { const d = new Date(pacificToday() + 'T12:00:00'); d.setDate(d.getDate() + days); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function addTalk() {
+  const el = $('tp-in'), text = el ? el.value.replace(/\s+/g, ' ').trim().slice(0, 200) : ''; if (!text) { toast('Type the talking point first', true); return; }
+  const days = +($('tp-days') ? $('tp-days').value : 0), wall = !!($('tp-wall') && $('tp-wall').checked);
+  el.value = '';
+  saveTalk(pts => pts.concat([{ id: Date.now().toString(36), text, until: talkUntil(days), wall, by: meName(), at: new Date().toISOString() }]), 'Talking point added');
+}
+function talkWall(id) { saveTalk(pts => pts.map(p => p.id === id ? Object.assign({}, p, { wall: !p.wall }) : p)); }
+function talkDel(id) { saveTalk(pts => pts.filter(p => p.id !== id), 'Talking point removed'); }
+let talkToCard = '';
+function talkCard(id) {
+  const p = talkLive().find(x => x.id === id); if (!p) return;
+  talkToCard = id; closeBrief(); openAdd('Needs Triaged'); $('add-title').value = p.text;
+}
+function talkSection() {
+  const pts = talkLive(), keepVal = $('tp-in') ? $('tp-in').value : '';
+  const fmtU = u => { if (!u) return ''; const t = pacificToday(); return u === t ? 'today' : 'through ' + fmtDate(new Date(u + 'T12:00:00')); };
+  let h = '<div class="br-sec"><h3>Talking points<small>' + pts.length + '</small></h3>';
+  h += pts.length ? pts.map(p => '<div class="tp-row"><div class="tp-t">' + esc(p.text) + '<small>' + esc(firstName(p.by || '')) + (p.until ? ' · ' + esc(fmtU(p.until)) : '') + (p.wall ? ' · on the Hub Wall' : '') + '</small></div>' +
+    '<span class="no-print" style="display:flex;gap:4px"><button type="button" class="' + (p.wall ? 'on' : '') + '" title="Show this on the Hub Wall Daily Snapshot" onclick="talkWall(\'' + esc(p.id) + '\')">Wall</button><button type="button" onclick="talkCard(\'' + esc(p.id) + '\')" title="Turn this into a Shift Ops card">Make card</button><button type="button" onclick="talkDel(\'' + esc(p.id) + '\')" title="Remove">&times;</button></span></div>').join('') : '<div class="br-none">None. Add quick items that don\'t need a card.</div>';
+  h += '<div class="tp-add no-print"><input class="inp" id="tp-in" maxlength="200" placeholder="Talking point, like: holiday schedule is posted" value="' + esc(keepVal) + '" onkeydown="if(event.key===\'Enter\')addTalk()">' +
+    '<select class="sel" id="tp-days" style="width:auto"><option value="0">Today</option><option value="1">Through tomorrow</option><option value="3">3 days</option><option value="7">7 days</option></select>' +
+    '<label><input type="checkbox" id="tp-wall"> Hub Wall</label><button class="btn" onclick="addTalk()">Add</button></div></div>';
+  return h;
+}
+/* 1.40: the email sweeps read this list of open cards before adding a new one, so the same problem doesn't become two cards */
+let openCardsSig = '', openCardsAt = 0;
+async function writeOpenCards() {
+  if (DEMO) return;
+  const cards = openItems().map(i => ({ so: soId(i), title: i.title, category: i.category, assigned: i.assigned, dateIn: i.dateIn ? i.dateIn.toISOString().slice(0, 10) : '', rigs: [...dupRigs(i.title + ' ' + String(i.details || '').slice(0, 200))] }));
+  const sig = JSON.stringify(cards);
+  if (sig === openCardsSig && Date.now() - openCardsAt < 6 * 3600e3) return;
+  try {
+    await getSiteId();
+    const body = JSON.stringify({ updated: new Date().toISOString(), by: meName(), note: 'Written by CG Staff. The Shift Ops sweeps read this before adding a card. Do not edit.', cards }, null, 1);
+    const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.openCardsFile) + ':/content',
+      { method: 'PUT', headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json' }, body });
+    if (res.ok) { openCardsSig = sig; openCardsAt = Date.now(); }
+  } catch (e) { /* quiet, next sync tries again */ }
 }
 const VIEW = [].concat(GROUPS.filter(g => g.key === 'General').map(g => Object.assign({}, g, { name: 'General · Needs triage' })), GROUPS.filter(g => g.key !== 'General' && g.key !== 'Needs Triaged'));
 function render() {
@@ -1548,6 +1719,7 @@ function renderItemSheet() {
   if (it.brief && !done) h += '<label class="lbl" for="it-say">Line for the Hub Wall</label><div class="note-add"><input class="inp" id="it-say" maxlength="140" placeholder="Say it in your own words for the crews, one short sentence" value="' + esc(briefLines[it.id] || '') + '" onkeydown="if(event.key===\'Enter\')saveBriefLine()"><button class="btn" onclick="saveBriefLine()">Save line</button></div>' +
     '<div class="meta" style="margin-top:4px">The Wall shows this line, not the details. Leave it blank and the Wall shows only the title.</div>';
   if (mePerson() && it.assigned !== mePerson() && !done) h += '<div class="small-row"><button class="btn small ghost" onclick="takeIt()">Take it</button><span>Makes you the chief / owner of this card instead of ' + esc(firstName(it.assigned)) + '. It shows under Mine on the board. Nothing else on the card changes.</span></div>';
+  h += dupBoxHtml(it);
   h += '<label class="lbl">Notes</label>';
   h += '<div class="note-add"><input class="inp" id="note-in" placeholder="Add a note, like parts ordered, ETA Friday" onkeydown="if(event.key===\'Enter\')addNote()"><button class="btn" onclick="addNote()">Add</button></div>';
   h += '<div class="notes">' + (notes.length ? notes.map(n => '<div class="note">' + (n.when ? '<small>' + esc(n.when) + ' · ' + esc(n.who) + '</small>' : '') + esc(n.text) + '</div>').join('') : '<div class="meta">No notes yet.</div>') + '</div>';
@@ -1733,6 +1905,7 @@ async function saveAdd() {
     items.push(it);
     patchFields(it.id, { ItemID: it.itemId }).catch(() => {});
     try { sessionStorage.removeItem('addDraft'); } catch (e) {} closeSheets(); render(); toast('Added to ' + group(it.category).name);
+    if (talkToCard) { const tid = talkToCard; talkToCard = ''; saveTalk(pts => pts.filter(p => p.id !== tid)); }   /* 1.40: Make card */
   } catch (e) { toast('Did not save. ' + e.message, true); }
   finally { btn.disabled = false; }
 }
@@ -1752,7 +1925,7 @@ function renderDone() {
 /* ---------------- briefing ---------------- */
 /* 1.9: Briefing (and the board) sit on the browser history, so Back returns to the dashboard instead of leaving the app */
 function openBrief() {
-  $('brief').classList.add('show'); renderBrief();
+  $('brief').classList.add('show'); renderBrief(); loadTalk(true).then(renderBrief);
   try { if (!(history.state && history.state.cg === 'brief')) { history.pushState({ cg: 'brief' }, '', location.pathname + location.search.replace(/([?&])view=brief(&|$)/, '$1').replace(/[?&]$/, '')); PUSHED.brief = true; } } catch (e) {}
 }
 function closeBrief(fromPop) {
@@ -1795,6 +1968,7 @@ function renderBrief() {
   const flagged = open.filter(i => i.brief).sort(sortItems);
   const flaggedDone = doneNow.filter(i => i.brief);
   document.querySelectorAll('#brief .fchip[data-all]').forEach(b => b.classList.toggle('on', (b.dataset.all === '1') === briefAll));
+  h += talkSection();
   h += sec('For briefing', flagged, i => brItem(i, triTxt(i) + (i.status === STATUS.WAIT ? ' · waiting' + (parseNotes(i.notes)[0] ? ': ' + esc(parseNotes(i.notes)[0].text.slice(0, 80)) : '') : i.status === STATUS.IP ? ' · in progress' : '')), 'hot');
   h += briefRigChecks();
   h += sec('Briefing items done', flaggedDone, i => brItem(i, 'done by ' + esc(i.completedBy || 'unknown')));
@@ -2055,7 +2229,7 @@ function asOfLabel(g) {   // "2026-10-23 18:22" -> "10/23 1822", built from the 
 function asOfDays(g) { const m = /^(\d{4}-\d{2}-\d{2})/.exec(g || ''); return m ? dayDiff(m[1], pacificToday()) : null; }
 function hm4(t) { return String(t || '').replace(':', ''); }
 function crTag(t) { return t === 'edit' ? '<span class="cr-tag edit">Changed</span>' : t === 'trade' ? '<span class="cr-tag">Trade</span>' : t === 'cover' ? '<span class="cr-tag cover">Cover</span>' : t === 'extra' ? '<span class="cr-tag ot">OT</span>' : ''; }
-function crSeatShort(s) { return s === 'C1' ? 'PM' : s === 'C2' ? 'EMT' : s === 'AC' ? 'AC' : s; }
+function crSeatShort(s) { return s === 'C1' ? 'PM' : s === 'C2' ? 'EMT' : s === 'AC' ? 'AC' : /^TRN|TRAIN/i.test(s) ? 'TRN' : s; }   /* 1.39.2: training riders (Derek's TRN seat) show too */
 function crPiece(p, split) {
   if (p.tag === 'edit' && p.start && p.end && !(p.start === CE_FULL && p.end === CE_FULL)) split = true;   /* 1.31: hours on a change */
   const t = split ? ' <span class="t">' + esc(hm4(p.start)) + ' to ' + esc(hm4(p.end)) + '</span>' : '';
@@ -2066,7 +2240,8 @@ function crPiece(p, split) {
 }
 let cardDay = 'now';   /* which day the cards being drawn belong to, for the change sheet */
 function crCard(u) {
-  const m54Short = u.unit === 'M54' && (u.seats.length < 2 || u.seats.some(s => s.pieces.some(p => p.state === 'open')));
+  const core = u.seats.filter(s => s.seat === 'C1' || s.seat === 'C2');   /* 1.39.2: a training rider never fills the shift */
+  const m54Short = u.unit === 'M54' && (core.length < 2 || core.some(s => s.pieces.some(p => p.state === 'open')));
   const lines = [];
   let oos3 = false;   /* 1.29: a third call person is on this unit (Derek's M54 C1_3RD / C2_3RD) */
   for (const s of u.seats) {
