@@ -151,6 +151,14 @@
   .cr-next a:hover { background:var(--os-green-l); }
   .cr-next a b { color:var(--os-green); font-weight:800; margin-right:5px; }
   .cr-tag.edit { background:var(--os-green-l); color:var(--os-green); }   /* 1.30: changed in CG Staff */
+  .cr-tag.trn { background:#e6eefc; color:#1f4c8b; } .cr-tag.pma { background:#ececec; color:#555; }   /* 1.41 */
+  .cr-seat.extra span { color:var(--os-mut, #5b675b); }
+  .pos-t { width:100%; border-collapse:collapse; margin:6px 0 16px; font-size:14px; } .pos-t td { padding:4px 0; } .pos-t td:first-child { color:#5b675b; width:46%; padding-right:10px; }
+  .pos-t input, .pos-add input { width:100%; padding:7px 9px; border:1px solid #cdd6cd; border-radius:8px; font:inherit; }
+  .pos-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid #eef2ee; font-size:14px; }
+  .pos-row button { border:0; background:none; color:#b3261e; font-weight:700; cursor:pointer; }
+  .pos-add { display:flex; gap:8px; margin-top:10px; } .pos-add button, .pos-save { padding:8px 16px; border:0; border-radius:8px; background:#2E6B2E; color:#fff; font-weight:700; cursor:pointer; }
+  .pos-save { background:#1d2a1d; float:right; margin-top:16px; } .pos-help { font-size:13px; color:#5b675b; margin:4px 0 0; }
   button.cr-card { font:inherit; text-align:left; cursor:pointer; width:100%; }
   button.cr-edit { font-size:13px; font-weight:600; color:#fff; background:var(--os-green); border:1px solid var(--os-green); border-radius:8px; padding:5px 10px; cursor:pointer; transition:background .15s; }
   button.cr-edit:hover { background:#245a24; }
@@ -852,6 +860,10 @@
   <div class="sh-head"><h2>Change crews</h2><button class="icon-btn" onclick="closeSheets()" aria-label="Close">&#10005;</button></div>
   <div class="sh-body ce" id="crew-body"></div>
 </div>
+<div class="sheet" id="sh-pos">
+  <div class="sh-head"><h2>Crew positions</h2><button class="icon-btn" onclick="closeSheets()" aria-label="Close">&#10005;</button></div>
+  <div class="sh-body" id="pos-body"></div>
+</div>
 <datalist id="ncems-staff"></datalist>
 
 <div class="sheet" id="sh-info">
@@ -903,7 +915,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.40';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.41';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -937,6 +949,7 @@ const CONFIG = {
   /* 1.34: the short line the Hub Wall shows for each briefing card (written by a BC, never the raw email text). { lines: { itemId: text } } */
   briefLinesFile: 'Neuro IR Coverage (do not delete)/briefing-lines.json',
   talkFile: 'Neuro IR Coverage (do not delete)/talking-points.json',   /* 1.40: talking points for the shift briefing */
+  posFile: 'Neuro IR Coverage (do not delete)/crew-positions.json',    /* 1.41: crew position titles and C2 Medic Trainees */
   openCardsFile: 'Shift Ops Ledger (do not delete)/open-cards.json',   /* 1.40: open cards for the email sweeps to check before adding */
   touchFolder: 'App Data/Card Touches',   // 1.32: each person's own file, <name>.json, lists the cards they have opened or changed and when
   /* 1.30: crew changes made in CG Staff when someone picks up a shift after Derek's last pull.
@@ -1431,15 +1444,17 @@ async function briefSync() {
   await loadTalk();   /* 1.40: talking points marked for the Wall go to the Hub too */
   talkLive().filter(p => p.wall).forEach(p => list.push({ id: 'tp-' + p.id, so: 'Talking point', title: p.text, say: p.text, details: '', category: 'General', assigned: p.by || '', triage: '', status: STATUS.OPEN, dateIn: p.at || '' }));
   writeOpenCards();
+  await loadPos();   /* 1.41: titles and trainee list go to the Hub too */
+  const pos = { titles: POS.titles, trainees: POS.trainees, updated: POS.updated || '', by: POS.by || '' };
   let nir = null;
   try {
     await getSiteId();
     const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.nirFile) + ':/content', { headers: { Authorization: 'Bearer ' + await getToken() }, cache: 'no-store' });
     if (res.ok) nir = await res.json();
   } catch (e) { nir = null; }
-  const sig = JSON.stringify([list, nir]);
+  const sig = JSON.stringify([list, nir, pos]);
   if (sig === briefSig && Date.now() - briefSentAt < 30 * 60e3) return;
-  try { await cfApi('/fleet/brief/sync', { method: 'POST', body: { items: list, nir } }); briefSig = sig; briefSentAt = Date.now(); }
+  try { await cfApi('/fleet/brief/sync', { method: 'POST', body: { items: list, nir, pos } }); briefSig = sig; briefSentAt = Date.now(); }
   catch (e) { /* quiet: the Hub shows how old its list is */ }
 }
 /* 1.34 Doug: the Wall shows a short paraphrase, never the raw details (those are often pasted email text) */
@@ -2221,6 +2236,7 @@ async function loadCrews(force) {
   if (!res.ok) { crewsErr = 'Schedule data is unavailable right now.'; return; }
   const j = await res.json();
   if (!j || !Array.isArray(j.shifts)) { crewsErr = 'Schedule data came back empty.'; return; }
+  await loadPos();
   crews = j; crewsErr = ''; lsSet(LS.crews, { at: Date.now(), crews });
 }
 function asOfLabel(g) {   // "2026-10-23 18:22" -> "10/23 1822", built from the parts
@@ -2229,7 +2245,93 @@ function asOfLabel(g) {   // "2026-10-23 18:22" -> "10/23 1822", built from the 
 function asOfDays(g) { const m = /^(\d{4}-\d{2}-\d{2})/.exec(g || ''); return m ? dayDiff(m[1], pacificToday()) : null; }
 function hm4(t) { return String(t || '').replace(':', ''); }
 function crTag(t) { return t === 'edit' ? '<span class="cr-tag edit">Changed</span>' : t === 'trade' ? '<span class="cr-tag">Trade</span>' : t === 'cover' ? '<span class="cr-tag cover">Cover</span>' : t === 'extra' ? '<span class="cr-tag ot">OT</span>' : ''; }
-function crSeatShort(s) { return s === 'C1' ? 'PM' : s === 'C2' ? 'EMT' : s === 'AC' ? 'AC' : /^TRN|TRAIN/i.test(s) ? 'TRN' : s; }   /* 1.39.2: training riders (Derek's TRN seat) show too */
+function crSeatShort(s) {   /* 1.41: takes the seat; extra seats get a short code, the full title is the tag beside the name */
+  const id = s && typeof s === 'object' ? s.seat : s;
+  if (id === 'C1') return 'PM'; if (id === 'C2') return 'EMT'; if (id === 'AC') return 'AC';
+  const k = seatKind(typeof s === 'object' ? s : { seat: id });
+  return k === 'PMA' ? 'PMA' : k === 'THIRD' ? '3RD' : k === 'TRN' ? 'TRN' : String(id || '').slice(0, 4);
+}
+/* ---------- 1.41 Crew positions (Doug 11/29) ----------
+   A car is whole with a paramedic (C1) and a Crew 2. A C2 Medic Trainee on the list fills an empty Crew 2 from any other
+   seat (training, 3rd call) except a PMA seat. PMAs and other riders always show and never fill. Same rule on M51, M52, M54.
+   The titles and the trainee list are set on the Crew positions sheet (BCs and the Chief), saved to SharePoint
+   (CONFIG.posFile) and sent to the Hub with the briefing sync, so both apps use the same words and the same list. */
+const POS_DEFAULT = { titles: { C1: 'Crew 1', C2: 'Crew 2', TRAINEE: 'C2 Medic Trainee', TRN: 'Training', PMA: 'PMA', THIRD: '3rd Call' }, trainees: ["Kelly O'Loughlin", 'Lacy Mallare'] };
+const POS_KEYS = [['C1', 'Paramedic seat (C1)'], ['C2', 'EMT seat (C2)'], ['TRAINEE', 'Trainee filling Crew 2'], ['TRN', 'Training seat'], ['PMA', 'Ride along (PMA)'], ['THIRD', 'Third call seats']];
+let POS = { titles: Object.assign({}, POS_DEFAULT.titles), trainees: POS_DEFAULT.trainees.slice(), updated: '', by: '', at: 0 }, POSD = null;
+async function loadPos(force) {
+  if (DEMO || (!force && POS.at && Date.now() - POS.at < 5 * 60e3)) return;
+  try {
+    await getSiteId();
+    const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.posFile) + ':/content', { headers: { Authorization: 'Bearer ' + await getToken() }, cache: 'no-store' });
+    if (res.ok) { const j = await res.json() || {}; POS = { titles: Object.assign({}, POS_DEFAULT.titles, j.titles || {}), trainees: Array.isArray(j.trainees) ? j.trainees : POS_DEFAULT.trainees.slice(), updated: j.updated || '', by: j.by || '', at: Date.now() }; }
+    else if (res.status === 404) POS.at = Date.now();   /* no file yet: the defaults above */
+  } catch (e) { /* keep what we had */ }
+}
+function posTitle(k) { return (POS.titles && POS.titles[k]) || POS_DEFAULT.titles[k] || k; }
+function posNorm(n) { let x = String(n || '').toLowerCase(); if (x.includes(',')) { const [l, f] = x.split(','); x = (f || '') + ' ' + l; } return x.replace(/[^a-z]/g, ''); }
+function isTrainee(name) { const k = posNorm(name); return !!k && (POS.trainees || []).some(t => posNorm(t) === k); }
+function seatKind(s) { const t = String((s && s.seat) || '') + ' ' + String((s && s.label) || ''); return /PMA|RIDE/i.test(t) ? 'PMA' : /3RD|THIRD/i.test(t) ? 'THIRD' : /TRN|TRAIN/i.test(t) ? 'TRN' : 'OTHER'; }
+function crFill(u) {
+  const seats = (u.seats || []).map(s => Object.assign({}, s, { pieces: (s.pieces || []).slice() }));
+  const has = s => !!s && s.pieces.some(p => p.state === 'filled');
+  const c1 = seats.find(s => s.seat === 'C1'), c2 = seats.find(s => s.seat === 'C2');
+  if (!has(c2)) {
+    let hit = null;
+    for (const s of seats) {
+      if (['C1', 'C2', 'AC'].includes(s.seat) || seatKind(s) === 'PMA') continue;
+      const p = s.pieces.find(x => x.state === 'filled' && isTrainee(x.person)); if (p) { hit = { s, p }; break; }
+    }
+    if (hit) {
+      hit.s.pieces = hit.s.pieces.filter(x => x !== hit.p);
+      const ns = { seat: 'C2', label: posTitle('TRAINEE'), trainee: true, pieces: [Object.assign({}, hit.p)] };
+      if (c2) seats[seats.indexOf(c2)] = ns; else seats.splice(c1 ? seats.indexOf(c1) + 1 : 0, 0, ns);
+    } else if (!c2 && has(c1)) seats.splice(seats.indexOf(c1) + 1, 0, { seat: 'C2', label: 'EMT', pieces: [{ person: '', state: 'open', start: '', end: '', tag: '' }] });
+  }
+  const core = seats.filter(s => s.seat === 'C1' || s.seat === 'C2');
+  const whole = core.length === 2 && core.every(s => s.pieces.length && s.pieces.every(p => p.state === 'filled'));
+  return { seats: seats.filter(s => s.pieces.length), whole };
+}
+function canPos() { return DEMO || BRIEF_SYNCERS.indexOf(meEmail().split('@')[0]) >= 0; }
+async function openPos() {
+  await loadPos(true);
+  POSD = { titles: Object.assign({}, POS.titles), trainees: (POS.trainees || []).slice() };
+  const dl = $('ncems-staff'); if (dl && !dl.children.length) dl.innerHTML = NCEMS_STAFF.map(staffFirstLast).sort().map(n => '<option value="' + esc(n) + '">').join('');
+  renderPos(); showSheet('sh-pos');
+}
+function posKeep() { if (!POSD) return; POS_KEYS.forEach(([k]) => { const el = $('pos-t-' + k); if (el) POSD.titles[k] = el.value.replace(/\s+/g, ' ').trim().slice(0, 40) || POS_DEFAULT.titles[k]; }); }
+function renderPos() {
+  if (!POSD) return;
+  $('pos-body').innerHTML = '<b>Position titles</b><p class="pos-help">These words show on the crew cards here and on the Hub.</p><table class="pos-t">' +
+    POS_KEYS.map(([k, l]) => '<tr><td>' + esc(l) + '</td><td><input id="pos-t-' + k + '" maxlength="40" value="' + esc(POSD.titles[k] || '') + '"></td></tr>').join('') + '</table>' +
+    '<b>C2 Medic Trainees</b><p class="pos-help">Fill an empty Crew 2 from the training or 3rd call seat. Never from a PMA seat.</p>' +
+    (POSD.trainees.length ? POSD.trainees.map((t, i) => '<div class="pos-row">' + esc(t) + '<button type="button" onclick="posDel(' + i + ')">Remove</button></div>').join('') : '<p class="pos-help">No one on the list.</p>') +
+    '<div class="pos-add"><input id="pos-add" list="ncems-staff" autocomplete="off" placeholder="Add a name" onkeydown="if(event.key===\'Enter\')posAdd()"><button type="button" onclick="posAdd()">Add</button></div>' +
+    '<button type="button" class="pos-save" onclick="posSave()">Save</button>' +
+    (POS.updated ? '<p class="pos-help" style="clear:both;padding-top:8px">Last saved ' + esc(fmtDT(new Date(POS.updated))) + (POS.by ? ' by ' + esc(POS.by) : '') + '</p>' : '');
+}
+function posAdd() {
+  const el = $('pos-add'), n = el ? el.value.replace(/\s+/g, ' ').trim().slice(0, 60) : ''; if (!n) return;
+  posKeep();
+  if (POSD.trainees.some(t => posNorm(t) === posNorm(n))) { toast('Already on the list', true); return; }
+  POSD.trainees.push(n); renderPos();
+}
+function posDel(i) { posKeep(); POSD.trainees.splice(i, 1); renderPos(); }
+async function posSave() {
+  posKeep();
+  const data = { updated: new Date().toISOString(), by: meName(), titles: POSD.titles, trainees: POSD.trainees };
+  try {
+    if (!DEMO) {
+      await getSiteId();
+      const res = await fetch(GRAPH + '/sites/' + siteId + '/drive/root:/' + vehArchEnc(CONFIG.posFile) + ':/content',
+        { method: 'PUT', headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(data, null, 1) });
+      if (!res.ok) throw new Error('SharePoint said ' + res.status);
+    }
+    POS = Object.assign({}, data, { at: Date.now() });
+    toast(DEMO ? 'Crew positions saved (demo, not saved)' : 'Crew positions saved. The Hub picks it up in a few minutes.');
+    closeSheets(); renderHome(); briefSyncSoon(true);
+  } catch (e) { toast('Could not save crew positions. ' + e.message, true); }
+}
 function crPiece(p, split) {
   if (p.tag === 'edit' && p.start && p.end && !(p.start === CE_FULL && p.end === CE_FULL)) split = true;   /* 1.31: hours on a change */
   const t = split ? ' <span class="t">' + esc(hm4(p.start)) + ' to ' + esc(hm4(p.end)) + '</span>' : '';
@@ -2240,20 +2342,24 @@ function crPiece(p, split) {
 }
 let cardDay = 'now';   /* which day the cards being drawn belong to, for the change sheet */
 function crCard(u) {
-  const core = u.seats.filter(s => s.seat === 'C1' || s.seat === 'C2');   /* 1.39.2: a training rider never fills the shift */
-  const m54Short = u.unit === 'M54' && (core.length < 2 || core.some(s => s.pieces.some(p => p.state === 'open')));
+  const fill = crFill(u);   /* 1.41: a C2 Medic Trainee fills an empty Crew 2; PMAs and other riders never do */
+  const m54Short = u.unit === 'M54' && !fill.whole;
   const lines = [];
   let oos3 = false;   /* 1.29: a third call person is on this unit (Derek's M54 C1_3RD / C2_3RD) */
-  for (const s of u.seats) {
+  for (const s of fill.seats) {
     const split = s.pieces.length > 1;
     if (!s.pieces.length) continue;
     if (s.oos3) oos3 = true;
-    s.pieces.forEach((p, i) => lines.push('<div class="cr-seat"><i>' + (i ? '' : crSeatShort(s.seat)) + '</i><span>' + crPiece(p, split) + '</span></div>'));
+    const extra = !['C1', 'C2', 'AC'].includes(s.seat), kind = seatKind(s);
+    const tag = s.trainee ? '<span class="cr-tag trn">' + esc(posTitle('TRAINEE')) + '</span>'
+      : extra ? '<span class="cr-tag' + (kind === 'PMA' ? ' pma' : kind === 'TRN' ? ' trn' : '') + '">' + esc(kind === 'OTHER' ? (s.label || s.seat) : posTitle(kind)) + '</span>' : '';
+    s.pieces.forEach((p, i) => lines.push('<div class="cr-seat' + (extra ? ' extra' : '') + '"><i>' + (i ? '' : crSeatShort(s)) + '</i><span>' + crPiece(p, split) + (p.state === 'filled' ? tag : '') + '</span></div>'));
   }
   return '<button type="button" class="cr-card' + (oos3 ? ' oos3' : '') + '" style="--uc:' + (UNIT_COLOR[u.unit] || '#555B66') + '" onclick="openCrewEdit(\'' + (cardDay || 'now') + '\',\'' + esc(u.unit) + '\')" title="Tap to change who is on ' + esc(u.unit) + '"><div class="cr-unit">' + esc(u.unit) + '</div>' + (oos3 ? '<div class="cr-oos3">Out of station coverage</div>' : '') + (m54Short ? '<div class="cr-note">Have you called today to fill the shift?</div>' : '') + '<div class="cr-seats">' + (lines.join('') || '<div class="cr-msg">No one listed</div>') + '</div></button>';
 }
 function crLast(name) { const p = String(name || '').trim().split(/\s+/); return p.length > 1 ? p[p.length - 1] : p[0] || ''; }
 function crShort(u) {   // "M51 Komm / Cooper" for the tomorrow line on a computer
+  u = Object.assign({}, u, { seats: crFill(u).seats });   /* 1.41: trainee in Crew 2, empty Crew 2 says OPEN */
   const seat = id => { const s = u.seats.find(x => x.seat === id); if (!s) return ''; return s.pieces.map(p => p.state === 'filled' ? esc(crLast(p.person)) + (p.tag === 'edit' && p.start && p.end && !(p.start === CE_FULL && p.end === CE_FULL) ? ' <span class="t">' + esc(hm4(p.start)) + '-' + esc(hm4(p.end)) + '</span>' : '') + crTag(p.tag) : p.state === 'open' ? '<span class="cr-open">OPEN</span>' + (p.tag === 'edit' ? crTag('edit') : '') : '?').join(' + '); };
   const parts = ['C1', 'C2'].map(seat).filter(Boolean);
   return '<button type="button" onclick="openCrewEdit(\'next\',\'' + esc(u.unit) + '\')" title="Tap to change who is on ' + esc(u.unit) + ' tomorrow"><b>' + esc(u.unit) + '</b>' + parts.join(' / ') + '</button>';
@@ -2415,14 +2521,15 @@ function crewsHtml() {
   const cards = s => { if (!s) return ''; cardDay = s.which; return s.missing && !s.units.length ? '<div class="cr-msg">Not in the schedule data yet. <button type="button" class="cr-edit" onclick="openCrewEdit(\'' + s.which + '\')">Add crews</button></div>'
     : '<div class="cr-cards" style="--n:' + Math.max(s.units.length, 1) + '">' + (s.units.map(crCard).join('') || '<div class="cr-msg">No ambulances listed.</div>') + '</div>'; };
   const ed = which => '<button type="button" class="cr-edit" onclick="openCrewEdit(\'' + which + '\')">Change</button>';
+  const posBtn = canPos() ? '<button type="button" class="cr-edit" onclick="openPos()">Positions</button>' : '';   /* 1.41 */
   if (isPhone()) {
     const s = crewTab === 'next' ? next : now;
     return '<div class="crews"><div class="cr-head"><h3>' + (crewTab === 'next' ? 'Tomorrow' : 'Today') + '</h3>' + crDate(s) + '<span class="cr-day">' + crDayLabel(s) + '</span>' +
-      '<div class="cr-tabs"><button class="' + (crewTab !== 'next' ? 'on' : '') + '" onclick="setCrewTab(\'now\')">Today</button><button class="' + (crewTab === 'next' ? 'on' : '') + '" onclick="setCrewTab(\'next\')">Tomorrow</button></div>' + ed(crewTab === 'next' ? 'next' : 'now') + asof + '</div>' + cards(s) + '</div>';
+      '<div class="cr-tabs"><button class="' + (crewTab !== 'next' ? 'on' : '') + '" onclick="setCrewTab(\'now\')">Today</button><button class="' + (crewTab === 'next' ? 'on' : '') + '" onclick="setCrewTab(\'next\')">Tomorrow</button></div>' + ed(crewTab === 'next' ? 'next' : 'now') + posBtn + asof + '</div>' + cards(s) + '</div>';
   }
   const nextLine = !next ? '' : '<div class="cr-next"><b class="lbl">Tomorrow</b>' + crDate(next) + '<span class="cr-day">' + crDayLabel(next) + '</span>' +
     (next.missing && !next.units.length ? '<span class="cr-msg">Not in the schedule data yet.</span>' : next.units.map(crShort).join('')) + ed('next') + '</div>';
-  return '<div class="crews"><div class="cr-head"><h3>Today</h3>' + crDate(now) + '<span class="cr-day">' + crDayLabel(now) + '</span>' + asof + ed('now') + al + '</div>' + cards(now) + nextLine + '</div>';
+  return '<div class="crews"><div class="cr-head"><h3>Today</h3>' + crDate(now) + '<span class="cr-day">' + crDayLabel(now) + '</span>' + asof + ed('now') + posBtn + al + '</div>' + cards(now) + nextLine + '</div>';
 }
 
 /* ---------- Scheduling: NCEMS Open Shifts (Derek's app), two read-only feeds ----------

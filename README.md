@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.40**
+**Version 1.41**
 
 ## Links
 
@@ -115,6 +115,12 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.41 (11/29/2026)
+
+- Crew cards follow Doug's rule: a car is whole with a paramedic (Crew 1) and a Crew 2. A **C2 Medic Trainee** on the list fills an empty Crew 2 from the training seat or a 3rd call seat, never from a PMA seat. PMAs and other riders always show with their own tag and never fill. An empty Crew 2 says OPEN, on M51, M52 and M54 alike (the M54 "Have you called today" note follows the same rule).
+- New **Positions** button in the Crews header (BCs and the Chief): rename the position titles (Crew 1, Crew 2, C2 Medic Trainee, Training, PMA, 3rd Call) and add or remove C2 Medic Trainees. Saved to `Neuro IR Coverage (do not delete)/crew-positions.json` on the CG Staff site and sent to the Hub with the briefing sync (needs ncems-checks 1.18). Starts with Kelly O'Loughlin and Lacy Mallare.
+- Extra seats (PMA, training, 3rd call) come from ncems-schedule-crews 1.5, which passes every filled seat through with Derek's own seat name.
 
 ### v1.40 (11/28/2026)
 
