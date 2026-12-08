@@ -804,7 +804,7 @@
     <input class="inp" id="add-title" maxlength="70" placeholder="Short title, like M19 rear light out">
     <div class="meta">Hub limit: 70 characters. Keep the title short and clean; put detail in Details.</div>
     <label class="lbl" for="add-details">Details (optional)</label>
-    <textarea class="ta" id="add-details" placeholder="Who reported it, where, anything already done"></textarea>
+    <textarea class="ta" id="add-details" maxlength="70" placeholder="Who reported it, where, anything already done"></textarea>
     <div class="row2">
       <div><label class="lbl" for="add-cat">Group</label><select class="sel" id="add-cat" onchange="addCatChanged()"></select></div>
       <div><label class="lbl" for="add-who">Assigned to</label><select class="sel" id="add-who"></select></div>
@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.41.1';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.41.2';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -1725,7 +1725,7 @@ function renderItemSheet() {
   const notes = parseNotes(it.notes);
   let h = '<div class="meta">In ' + fmtDate(it.dateIn) + ' (' + ageLabel(daysSince(it.dateIn)) + ')' + (it.source ? ' · from ' + esc(it.source) : '') + (it.modified ? ' · changed ' + fmtDT(it.modified) : '') + '</div>';
   h += '<label class="lbl" for="it-title">Item</label><input class="inp" id="it-title" value="' + esc(it.title) + '" maxlength="70"><div class="meta">Hub limit: 70 characters. Keep the title short and clean; put detail in Details.</div>';
-  h += '<label class="lbl" for="it-details">Details</label><textarea class="ta" id="it-details">' + esc(it.details) + '</textarea>';
+  h += '<label class="lbl" for="it-details">Details</label><textarea class="ta" id="it-details" maxlength="70">' + esc(it.details) + '</textarea>';
   if (it.link) h += '<div class="link" style="margin-top:6px"><a href="' + esc(it.link) + '" target="_blank" rel="noopener">' + esc(it.link) + '</a></div>';
   h += '<div class="row2"><div><label class="lbl" for="it-cat">Group</label><select class="sel" id="it-cat">' + groupOptions(it.category) + '</select></div>' +
        '<div><label class="lbl" for="it-who">Chief / owner</label><select class="sel" id="it-who">' + personOptions(it.assigned) + '</select></div></div>';
