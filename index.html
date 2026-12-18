@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.43.1';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.43.2';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -3944,6 +3944,28 @@ async function boot() {
   if (FH.want && isStaff()) { FH.want = false; openFleet(); }   // 1.27: cgstaff.northcountryems.org/#fleet
   timer = setInterval(() => { if (!document.hidden) refresh(false).then(() => { if ($('brief').classList.contains('show')) renderBrief(); }); }, CONFIG.refreshSeconds * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
+  startUpdateCheck();
+}
+/* 1.43.2 (Doug 12/18): phones kept an old copy of CG Staff. Check for a new version when the app opens or comes
+   back to the front, and every 5 minutes. If the live version is different, reload to it. Never while someone types. */
+let updCheckAt = 0;
+function checkForUpdate() {
+  if (DEMO || Date.now() - updCheckAt < 60000) return;
+  updCheckAt = Date.now();
+  fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
+    const m = t.match(/const VERSION = '([0-9.]+)'/);
+    if (!m || m[1] === VERSION) return;
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { updCheckAt = 0; return; }   // try again next time
+    const u = new URL(location.href); u.searchParams.set('v', m[1]); u.hash = '';
+    location.replace(u.toString());
+  }).catch(() => {});
+}
+function startUpdateCheck() {
+  checkForUpdate();
+  setInterval(() => { if (!document.hidden) checkForUpdate(); }, 5 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+  window.addEventListener('pageshow', () => checkForUpdate());
 }
 let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(render, 150); });
 window.addEventListener('DOMContentLoaded', () => { boot().catch(e => { $('pg-signin').classList.add('show'); showSigninErr(e); }); });
