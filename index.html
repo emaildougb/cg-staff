@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.42.1';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.43';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -2947,7 +2947,8 @@ function statBtn(n, label, cls, onclick) { return '<button type="button" class="
 function vehSecBody() {
   if (!veh) return vehErr ? '<div class="sec-msg err">' + esc(vehErr) + '</div>' : '<div class="sec-msg">Loading...</div>';
   const S = vehSummary();
-  const openN = S.states.reduce((n, s) => n + (s.st.oos ? 0 : s.openIss.length), 0);
+  const tbl = veh.hasIssues ? vehTblSorted() : null;   /* 1.43: the card counts and lists the one issues list (Worker), ambulances and other units */
+  const openN = tbl ? tbl.length : S.states.reduce((n, s) => n + (s.st.oos ? 0 : s.openIss.length), 0);
   const handN = S.states.reduce((n, s) => n + s.handoff.length, 0);
   const oosN = S.states.length - S.inSvc.length;
   let banner;
@@ -2966,12 +2967,13 @@ function vehSecBody() {
     (Array.isArray(last.narcs) ? last.narcs : []).filter(n => n.count != null && n.count < n.par)
       .forEach(n => rows.push(rowi(s.unit + ': ' + n.name + ' below par', n.count + ' of ' + n.par + ' · ' + vehCrew(last) + ' ' + fmtDT(new Date(last.at)), n.count <= n.par / 2 ? 'bad' : 'warn', () => openVeh(s.unit), photoBtn(vehPhotosFor(last, null)))));
   });
-  S.states.forEach(s => {
+  if (tbl) tbl.forEach(t => rows.push(rowi(t.unit + ': ' + t.item, esc(t.status) + (t.group === 'other' ? ' · other unit' : '') + ' · first reported ' + fmtDT(new Date(t.firstReported)) + ((t.notes || []).length ? ' · ' + t.notes.length + ' note' + (t.notes.length > 1 ? 's' : '') : ''), t.status === 'Could not fix' ? 'bad' : 'warn', () => vehTblOpen(t.key))));
+  else S.states.forEach(s => {
     if (s.st.oos) return;
     s.unfixed.forEach(o => rows.push(rowi(s.unit + ': ' + o.i.label, 'Could not fix · ' + vehCrew(o.c) + ' ' + fmtDT(new Date(o.c.at)), 'bad', () => vehOpenIssueBy(o.c.id, o.i.label), photoBtn(vehPhotosFor(o.c, o.i)))));
   });
   S.states.forEach(s => s.handoff.forEach(h => rows.push(rowi(s.unit + ': ' + h.i.label, 'Fixed at check by ' + vehCrew(h.c) + ', left by ' + (h.prev ? vehCrew(h.prev) + ' ' + fmtDate(new Date(h.prev.at)) : 'prior crew'), 'info', () => vehOpenIssueBy(h.c.id, h.i.label), photoBtn(vehPhotosFor(h.c, h.i))))));
-  S.states.forEach(s => { if (!s.st.oos) s.openIss.filter(o => o.i.state === 'open').forEach(o => rows.push(rowi(s.unit + ': ' + o.i.label, 'Open · ' + vehCrew(o.c), 'warn', () => vehOpenIssueBy(o.c.id, o.i.label), photoBtn(vehPhotosFor(o.c, o.i))))); });
+  if (!tbl) S.states.forEach(s => { if (!s.st.oos) s.openIss.filter(o => o.i.state === 'open').forEach(o => rows.push(rowi(s.unit + ': ' + o.i.label, 'Open · ' + vehCrew(o.c), 'warn', () => vehOpenIssueBy(o.c.id, o.i.label), photoBtn(vehPhotosFor(o.c, o.i))))); });
   return banner + fhSignedLine() + '<div class="stats">' + stat(S.checked.length + '/' + S.inSvc.length, 'Checked', '', () => openVeh()) +
     (openN ? statBtn(openN, 'Open issues', 'warn', 'openVehIssues(\'open\')') : stat(openN, 'Open issues', '', () => openVeh())) +
     (handN ? statBtn(handN, 'Left by prior', 'bad', 'openVehIssues(\'hand\')') : stat(handN, 'Left by prior', '', () => openVeh())) +
@@ -3075,18 +3077,27 @@ function vehTblFind(t) {
   return null;
 }
 function vehTblStatusTag(st) { return st === 'Could not fix' ? 'unfixed' : st === 'Fixed' ? 'fixed' : 'open'; }
-function openVehIssueList() {
+/* open issues sorted the same way everywhere: ambulances in unit order, then other units, oldest first */
+function vehTblSorted() {
   const rows = Object.values((veh && veh.issueMap) || {});
-  if (!rows.length) { toast('No open issues right now'); return; }
   const units = vehUnits || CONFIG.vehUnits, order = u => { const n = units.indexOf(u); return n < 0 ? 999 : n; };
-  rows.sort((a, b) => (a.group === 'other') - (b.group === 'other') || order(a.unit) - order(b.unit) || a.unit.localeCompare(b.unit) || String(a.firstReported).localeCompare(String(b.firstReported)));
-  VLIST = rows.map(t => {
-    const f = vehTblFind(t);
-    if (f) return { id: f.c.id, label: f.i.label, c: f.c, i: f.i, unit: t.unit, tbl: t };
-    return { id: '', label: t.item, unit: t.unit, tbl: t, tblOnly: true,
-      c: { id: '', unit: t.unit, at: t.firstReported || new Date().toISOString(), crew: '' },
-      i: { label: t.item, notes: t.latestNote, state: vehTblStatusTag(t.status) } };
-  });
+  return rows.sort((a, b) => (a.group === 'other') - (b.group === 'other') || order(a.unit) - order(b.unit) || a.unit.localeCompare(b.unit) || String(a.firstReported).localeCompare(String(b.firstReported)));
+}
+function vehTblRef(t) {
+  const f = vehTblFind(t);
+  if (f) return { id: f.c.id, label: f.i.label, c: f.c, i: f.i, unit: t.unit, tbl: t };
+  return { id: '', label: t.item, unit: t.unit, tbl: t, tblOnly: true,
+    c: { id: '', unit: t.unit, at: t.firstReported || new Date().toISOString(), crew: '' },
+    i: { label: t.item, notes: t.latestNote, state: vehTblStatusTag(t.status) } };
+}
+function vehTblOpen(key) {
+  const t = ((veh && veh.issueMap) || {})[key]; if (!t) return;
+  vissRef = vehTblRef(t); vissFromList = false; renderVehIssue(); showSheet('sh-viss');
+}
+function openVehIssueList() {
+  const rows = vehTblSorted();
+  if (!rows.length) { toast('No open issues right now'); return; }
+  VLIST = rows.map(vehTblRef);
   const amb = VLIST.filter(r => r.tbl.group !== 'other').length, oth = VLIST.length - amb;
   const row = (r, n) => '<div class="viss ' + vehTblStatusTag(r.tbl.status) + '" onclick="openVehIssueFromList(' + n + ')"><div class="t"><span class="vtag ' + vehTblStatusTag(r.tbl.status) + '">' + esc(r.tbl.status) + '</span><b>' + esc(r.unit) + ':</b> ' + esc(r.tbl.item) +
     '<em>' + (r.tbl.latestNote ? esc(r.tbl.latestNote) + ' · ' : '') + 'first reported ' + fmtDT(new Date(r.tbl.firstReported)) + (r.tbl.lastSeen ? ' · last seen ' + esc(r.tbl.lastSeen) : '') + ((r.tbl.notes || []).length ? ' · ' + r.tbl.notes.length + ' note' + (r.tbl.notes.length > 1 ? 's' : '') : '') + '</em></div></div>';
