@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.42';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.42.1';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -2707,7 +2707,7 @@ function renderHome() {
 
   /* Vehicle checks (first: daily operations) */
   const SEC = {};
-  SEC.veh = secHtml('#1C3A55', ICON.veh, 'Vehicle Checks', vehCardSmall(), vehSecBody(), '<button class="go" onclick="openVeh()">Open vehicles</button><button class="go ghost" onclick="openFleet()">Fleet Health</button><button class="go" style="--c:#7A0A0A" onclick="openFd13()">FD13 Apparatus Check</button>', () => openVeh());   /* 1.27.1 Doug: Fleet Health button replaces EP Checker, Open vehicles back to the vehicle sheet */
+  SEC.veh = secHtml('#1C3A55', ICON.veh, 'Vehicle Checks', vehCardSmall(), vehSecBody(), '<button class="go" onclick="openVeh()">Open vehicles</button><button class="go ghost" onclick="openFleet()">Fleet Health</button>', () => openVeh());   /* 1.27.1 Doug: Fleet Health button replaces EP Checker, Open vehicles back to the vehicle sheet. 1.42.1 Doug: FD13 button removed, FD13 has its own card */
 
   /* Shift Ops */
   const open = openItems(), since48 = now.getTime() - 48 * 3600000;
