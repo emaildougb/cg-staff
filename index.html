@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.41.2';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.42';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -2820,16 +2820,19 @@ async function loadVeh() {
   const since = Date.now() - CONFIG.vehKeepDays * 86400000;
   const fromDay = new Date(since).toISOString().slice(0, 10);
   try {
-    const [cr, sr] = await Promise.all([
+    const [cr, sr, ir] = await Promise.all([
       cfApi('/checks?from=' + fromDay),
-      cfApi('/state?cols=vehicleStatus,vehicleResolved,vehicleLinks')
+      cfApi('/state?cols=vehicleStatus,vehicleResolved,vehicleLinks'),
+      cfApi('/issues/open').catch(() => null)          /* 1.42: the one open issues list (Worker 1.26) */
     ]);
     const checks = ((cr && cr.checks) || []).filter(c => !c.atMs || c.atMs >= since), status = {}, resolved = {}, links = {};
     const S = (sr && sr.state) || {};
     Object.entries(S.vehicleStatus || {}).forEach(([id, v]) => { if (v && v.oos) status[id] = v; });
     Object.values(S.vehicleResolved || {}).forEach(v => { if (v) resolved[v.checkId + '|' + v.label] = v; });
     Object.entries(S.vehicleLinks || {}).forEach(([id, v]) => { if (v && v.checkId) links[id] = v; });
-    veh = { checks, status, resolved, links };
+    const issueMap = {};
+    ((ir && ir.issues) || []).forEach(t => { if (t && t.key) issueMap[t.key] = t; });
+    veh = { checks, status, resolved, links, issueMap, hasIssues: !!(ir && ir.issues) };
   } catch (e) {
     throw new Error(e.status === 403 ? 'Your account is not on the vehicle checks list. Ask Doug.' : (e.message || 'Could not read vehicle checks.'));
   }
@@ -3034,6 +3037,7 @@ function vehOpsChip(c, i) {
 }
 let vissRef = null, vissFromList = false, vfullFrom = '';
 function openVehIssues(kind) {
+  if (kind !== 'hand' && veh && veh.hasIssues) { openVehIssueList(); return; }   /* 1.42 */
   const S = vehSummary(), list = [];
   S.states.forEach(s => {
     if (kind === 'hand') s.handoff.forEach(x => list.push({ id: x.c.id, label: x.i.label, c: x.c, i: x.i, unit: s.unit, prev: x.prev }));
@@ -3049,6 +3053,80 @@ function openVehIssues(kind) {
   showSheet('sh-vlist');
 }
 let VLIST = [];
+/* ---------- 1.42 (Doug 12/18): one list of open issues, kept by the ncems-checks Worker (issues table, Worker 1.26).
+   Every saved check, crew Now fixed, and CG Staff Fixed tap updates it, and the 06:30 report reads the same list.
+   Chiefs set Still open or Could not fix; anyone signed in adds a dated note. ---------- */
+function vehTblKey(unit, i) { return unit + '|' + String((i && (i.key || i.label)) || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+function vehTblRow(unit, i) { return ((veh && veh.issueMap) || {})[vehTblKey(unit, i)] || null; }
+function vehTblPut(row) {
+  if (!veh || !row) return;
+  veh.issueMap = veh.issueMap || {};
+  if (row.status === 'Fixed') delete veh.issueMap[row.key]; else veh.issueMap[row.key] = row;
+  lsSet(LS.veh, { at: Date.now(), veh });
+}
+/* the newest check that lists this issue, so the detail view can show its crew, notes and photo */
+function vehTblFind(t) {
+  const want = t.key.slice(t.unit.length + 1);
+  const cs = ((veh && veh.checks) || []).filter(c => c.unit === t.unit).sort((a, b) => new Date(b.at) - new Date(a.at));
+  for (const c of cs) {
+    const i = (c.issues || []).find(x => x && x.state !== 'fixed' && !x.known && String(x.key || x.label || '').replace(/\s+/g, ' ').trim().toLowerCase() === want);
+    if (i) return { c, i };
+  }
+  return null;
+}
+function vehTblStatusTag(st) { return st === 'Could not fix' ? 'unfixed' : st === 'Fixed' ? 'fixed' : 'open'; }
+function openVehIssueList() {
+  const rows = Object.values((veh && veh.issueMap) || {});
+  if (!rows.length) { toast('No open issues right now'); return; }
+  const units = vehUnits || CONFIG.vehUnits, order = u => { const n = units.indexOf(u); return n < 0 ? 999 : n; };
+  rows.sort((a, b) => (a.group === 'other') - (b.group === 'other') || order(a.unit) - order(b.unit) || a.unit.localeCompare(b.unit) || String(a.firstReported).localeCompare(String(b.firstReported)));
+  VLIST = rows.map(t => {
+    const f = vehTblFind(t);
+    if (f) return { id: f.c.id, label: f.i.label, c: f.c, i: f.i, unit: t.unit, tbl: t };
+    return { id: '', label: t.item, unit: t.unit, tbl: t, tblOnly: true,
+      c: { id: '', unit: t.unit, at: t.firstReported || new Date().toISOString(), crew: '' },
+      i: { label: t.item, notes: t.latestNote, state: vehTblStatusTag(t.status) } };
+  });
+  const amb = VLIST.filter(r => r.tbl.group !== 'other').length, oth = VLIST.length - amb;
+  const row = (r, n) => '<div class="viss ' + vehTblStatusTag(r.tbl.status) + '" onclick="openVehIssueFromList(' + n + ')"><div class="t"><span class="vtag ' + vehTblStatusTag(r.tbl.status) + '">' + esc(r.tbl.status) + '</span><b>' + esc(r.unit) + ':</b> ' + esc(r.tbl.item) +
+    '<em>' + (r.tbl.latestNote ? esc(r.tbl.latestNote) + ' · ' : '') + 'first reported ' + fmtDT(new Date(r.tbl.firstReported)) + (r.tbl.lastSeen ? ' · last seen ' + esc(r.tbl.lastSeen) : '') + ((r.tbl.notes || []).length ? ' · ' + r.tbl.notes.length + ' note' + (r.tbl.notes.length > 1 ? 's' : '') : '') + '</em></div></div>';
+  let h = '<div class="meta" style="margin-bottom:6px">' + VLIST.length + ' open. This is the same list the daily report will use. Tap one to mark it Fixed, Still open or Could not fix, or to add a note.</div>';
+  if (amb) h += '<h4 style="margin:10px 0 4px">Ambulances (' + amb + ')</h4>' + VLIST.map((r, n) => r.tbl.group !== 'other' ? row(r, n) : '').join('');
+  if (oth) h += '<h4 style="margin:14px 0 4px">Other units, checked weekly (' + oth + ')</h4>' + VLIST.map((r, n) => r.tbl.group === 'other' ? row(r, n) : '').join('');
+  $('vlist-head').textContent = 'Open issues';
+  $('vlist-body').innerHTML = h;
+  showSheet('sh-vlist');
+}
+function vehTblBox(r) {
+  const t = r.tbl || vehTblRow(r.unit, r.i);
+  if (!t) return '';
+  const tn = (t.notes || []).slice().reverse();
+  let h = '<div class="vi-box"><h4>Issue status</h4><div class="vi-line">Status: <b>' + esc(t.status) + '</b> · first reported ' + fmtDT(new Date(t.firstReported)) + (t.lastSeen ? ' · last seen on a check ' + esc(t.lastSeen) : '') + '</div>';
+  h += '<div class="btns">' + ['Still open', 'Could not fix'].concat(r.tblOnly ? ['Fixed'] : []).filter(s => s !== t.status).map(s => '<button class="btn small ghost" onclick="vehTblStatus(\'' + s + '\')">' + s + '</button>').join('') + '</div>';
+  h += '<div class="note-add" style="margin-top:8px"><input class="inp" id="viss-tnote" placeholder="Add a dated note, like part ordered or at the shop" onkeydown="if(event.key===\'Enter\')vehTblNote()"><button class="btn" onclick="vehTblNote()">Add note</button></div>';
+  h += '<div class="notes">' + (tn.length ? tn.slice(0, 10).map(n => '<div class="note"><small>' + esc(fmtDT(new Date(n.at))) + ' · ' + esc(n.by || '') + '</small>' + esc(n.text) + '</div>').join('') : '<div class="meta">No notes yet.</div>') + '</div></div>';
+  return h;
+}
+async function vehTblStatus(status) {
+  const r = vissRef, t = r && (r.tbl || vehTblRow(r.unit, r.i)); if (!t) return;
+  if (DEMO) { toast('Demo, not saved'); return; }
+  const inp = $('viss-tnote'), note = inp ? inp.value.trim() : '';
+  try {
+    const j = await cfApi('/issues/' + encodeURIComponent(t.key) + '/status', { method: 'POST', body: { status, note, by: meName() } });
+    vehTblPut(j.issue); if (r.tbl) r.tbl = j.issue;
+    toast(r.unit + ': ' + status); renderVehIssue(); renderHome();
+  } catch (e) { toast(e.status === 403 ? 'Only chiefs can change the status' : (e.message || 'Could not save'), true); }
+}
+async function vehTblNote() {
+  const r = vissRef, t = r && (r.tbl || vehTblRow(r.unit, r.i)), inp = $('viss-tnote'); if (!t || !inp) return;
+  const note = inp.value.trim(); if (!note) { toast('Type a note first', true); return; }
+  if (DEMO) { toast('Demo, not saved'); return; }
+  try {
+    const j = await cfApi('/issues/' + encodeURIComponent(t.key) + '/note', { method: 'POST', body: { note, by: meName() } });
+    vehTblPut(j.issue); if (r.tbl) r.tbl = j.issue;
+    toast('Note added'); renderVehIssue();
+  } catch (e) { toast(e.message || 'Could not save the note', true); }
+}
 function openVehIssueFromList(n) { vissRef = VLIST[n]; vissFromList = true; renderVehIssue(); showSheet('sh-viss'); }
 function openVehIssue(n) { vissRef = VEH_REFS[n]; vissFromList = false; if (!vissRef) return; renderVehIssue(); showSheet('sh-viss'); }
 function vissBack() { if (vissFromList) showSheet('sh-vlist'); else openVeh(vissRef && vissRef.unit); }
@@ -3066,7 +3144,9 @@ function renderVehIssue() {
   if (resd) h += '<div class="vi-line" style="color:var(--g-mid)"><b>Marked fixed</b> by ' + esc(resd.by || '') + (resd.at ? ' ' + fmtDT(new Date(resd.at)) : '') + (resd.note ? ' · ' + esc(resd.note) : '') + '</div>';
   const ph = vehPhotosFor(c, i);
   if (ph.length) h += '<button type="button" class="vpbtn big" onclick="pvOpen(' + pvSet(ph) + ',0)">&#128247; ' + (vehIssuePhoto(c, i) ? 'See the photo of this problem' : 'See the photo from this check') + (ph.length > 1 ? ' (' + ph.length + ')' : '') + '</button>' + vehThumbs(ph);
-  else h += '<div class="vi-line" style="color:var(--muted)">No photo on this check.</div>';
+  else if (!r.tblOnly) h += '<div class="vi-line" style="color:var(--muted)">No photo on this check.</div>';
+  h += vehTblBox(r);   /* 1.42 */
+  if (r.tblOnly) { $('viss-body').innerHTML = h; return; }
   /* Shift Ops */
   h += '<div class="vi-box"><h4>Shift Ops</h4>';
   if (card) {
@@ -3374,7 +3454,12 @@ function vehResolveRef(r, note) {
   if (note) rec.note = note;
   const rk = resKey(r.id, r.label), card = vehCardFor(rk);
   return vehWrite(() => cfPut('vehicleResolved', rk, rec),
-    v => { v.resolved[r.id + '|' + r.label] = rec; }, card && card.status !== STATUS.DONE ? 'Marked fixed, Shift Ops card completed' : 'Marked fixed').then(() => {
+    v => {
+      v.resolved[r.id + '|' + r.label] = rec;
+      /* 1.42: the Worker closes the matching issue too; drop it from the open list here */
+      const c = (v.checks || []).find(x => x.id === r.id), i = c && (c.issues || []).find(x => x.label === r.label);
+      if (c && v.issueMap) delete v.issueMap[vehTblKey(c.unit, i || { label: r.label })];
+    }, card && card.status !== STATUS.DONE ? 'Marked fixed, Shift Ops card completed' : 'Marked fixed').then(() => {
       if (card && card.status !== STATUS.DONE) vehCompleteCard(card, 'Marked fixed in Vehicle Checks');
       if ($('sh-viss').classList.contains('show')) renderVehIssue();
     });

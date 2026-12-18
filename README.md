@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.41.2**
+**Version 1.42**
 
 ## Links
 
@@ -115,6 +115,13 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.42 (12/18/2026)
+
+- One list of open vehicle issues. The Open issues page now reads the issues table in the ncems-checks Worker (1.26), the same list the daily report will use. Ambulances first, then Other units, checked weekly (Rescue 7, SAR 51 and the rest).
+- Each issue has an Issue status box: Still open and Could not fix (chiefs), and a dated note anyone signed in can add. Notes never overwrite.
+- The Fixed button works as before and now also closes the issue in the Worker list.
+- If the Worker list can't be reached, the page falls back to the old per check view.
 
 ### v1.41.2 (12/08/2026)
 
