@@ -916,7 +916,7 @@
    flows keep feeding the same list; this app is just the face.
    Sign-in is MSAL (no secrets). Data is Microsoft Graph.
    ============================================================ */
-const VERSION = '1.43.2';  /* CG Staff dashboard, includes Shift Ops board */
+const VERSION = '1.44';  /* CG Staff dashboard, includes Shift Ops board */
 
 const CONFIG = {
   clientId:  'f758d1fe-91b7-4bd5-92a9-1324d8bf0826',   // 1.20: NCEMS Command Staff Entra app (only the 7 CG Staff are assigned)
@@ -3095,14 +3095,38 @@ function vehTblOpen(key) {
   const t = ((veh && veh.issueMap) || {})[key]; if (!t) return;
   vissRef = vehTblRef(t); vissFromList = false; renderVehIssue(); showSheet('sh-viss');
 }
+/* 1.44 (Doug 12/19): a chief adds an issue by hand, for a problem no crew logged on a check (Worker 1.27, POST /issues/add) */
+function vehAddUnits() {
+  const s = new Set((vehUnits || CONFIG.vehUnits || []).slice());
+  ((veh && veh.checks) || []).forEach(c => c.unit && s.add(c.unit));
+  Object.values((veh && veh.issueMap) || {}).forEach(t => s.add(t.unit));
+  ['Rescue 1','Rescue 3','Rescue 4','Rescue 7','Rescue 8','Rescue 51','SAR 51'].forEach(u => s.add(u));
+  return [...s];
+}
+function vehAddForm() {
+  return '<details class="vi-box" id="vadd" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">+ Add issue</summary>' +
+    '<div class="meta" style="margin:6px 0">For a problem no crew logged on a check. It goes on this list and the daily report.</div>' +
+    '<select class="inp" id="vadd-unit" style="margin-bottom:6px"><option value="">Unit</option>' + vehAddUnits().map(u => '<option>' + esc(u) + '</option>').join('') + '</select>' +
+    '<input class="inp" id="vadd-item" placeholder="Problem, like Suction unit bag zipper" style="margin-bottom:6px">' +
+    '<input class="inp" id="vadd-note" placeholder="Note (optional), like works, bag not 100%" style="margin-bottom:6px">' +
+    '<div class="btns"><button class="btn" onclick="vehAddSave(\'Open\')">Add as Open</button><button class="btn ghost" onclick="vehAddSave(\'Could not fix\')">Add as Could not fix</button></div></details>';
+}
+async function vehAddSave(status) {
+  const unit = ($('vadd-unit') || {}).value || '', item = (($('vadd-item') || {}).value || '').trim(), note = (($('vadd-note') || {}).value || '').trim();
+  if (!unit || !item) { toast('Pick a unit and type the problem', true); return; }
+  if (DEMO) { toast('Demo, not saved'); return; }
+  try {
+    const j = await cfApi('/issues/add', { method: 'POST', body: { unit, item, note, status, by: meName() } });
+    vehTblPut(j.issue); toast(unit + ': issue added'); openVehIssueList(); renderHome();
+  } catch (e) { toast(e.status === 403 ? 'Only chiefs can add issues' : (e.message || 'Could not add the issue'), true); }
+}
 function openVehIssueList() {
   const rows = vehTblSorted();
-  if (!rows.length) { toast('No open issues right now'); return; }
   VLIST = rows.map(vehTblRef);
   const amb = VLIST.filter(r => r.tbl.group !== 'other').length, oth = VLIST.length - amb;
   const row = (r, n) => '<div class="viss ' + vehTblStatusTag(r.tbl.status) + '" onclick="openVehIssueFromList(' + n + ')"><div class="t"><span class="vtag ' + vehTblStatusTag(r.tbl.status) + '">' + esc(r.tbl.status) + '</span><b>' + esc(r.unit) + ':</b> ' + esc(r.tbl.item) +
     '<em>' + (r.tbl.latestNote ? esc(r.tbl.latestNote) + ' · ' : '') + 'first reported ' + fmtDT(new Date(r.tbl.firstReported)) + (r.tbl.lastSeen ? ' · last seen ' + esc(r.tbl.lastSeen) : '') + ((r.tbl.notes || []).length ? ' · ' + r.tbl.notes.length + ' note' + (r.tbl.notes.length > 1 ? 's' : '') : '') + '</em></div></div>';
-  let h = '<div class="meta" style="margin-bottom:6px">' + VLIST.length + ' open. This is the same list the daily report will use. Tap one to mark it Fixed, Still open or Could not fix, or to add a note.</div>';
+  let h = vehAddForm() + '<div class="meta" style="margin-bottom:6px">' + VLIST.length + ' open. This is the same list the daily report will use. Tap one to mark it Fixed, Still open or Could not fix, or to add a note.</div>';
   if (amb) h += '<h4 style="margin:10px 0 4px">Ambulances (' + amb + ')</h4>' + VLIST.map((r, n) => r.tbl.group !== 'other' ? row(r, n) : '').join('');
   if (oth) h += '<h4 style="margin:14px 0 4px">Other units, checked weekly (' + oth + ')</h4>' + VLIST.map((r, n) => r.tbl.group === 'other' ? row(r, n) : '').join('');
   $('vlist-head').textContent = 'Open issues';

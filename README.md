@@ -2,7 +2,7 @@
 
 Command staff dashboard for North Country EMS. One sign-in, live counts for every admin area, the Shift Ops board built in, and today's ambulance checks.
 
-**Version 1.43.2**
+**Version 1.44**
 
 ## Links
 
@@ -115,6 +115,11 @@ Until they exist, the card shows the fields greyed out with a note, and everythi
    - SharePoint **Update item**: only Id, Title and RemindOn are filled in. Leave every other field out (Show all fills Category with a default and would overwrite cards). Id and Title from the card, RemindOn moved forward by RemindEvery days (kept at 15:00 UTC like the app does), or cleared when RemindEvery is 0 (Once)
 
 ## Changelog
+
+### v1.44 (12/19/2026)
+
+- Open issues page: "+ Add issue" lets a chief add a problem no crew logged on a check (unit, problem, optional note, Open or Could not fix). Needs Worker 1.27.
+- The Open issues page opens even when nothing is open, so an issue can still be added.
 
 ### v1.43.2 (12/18/2026)
 
